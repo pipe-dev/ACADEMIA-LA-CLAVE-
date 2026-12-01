@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { timingSafeEqualString, sanitizeEmail } from '../securityService';
 import { computeUserEffectiveStatus, UserRecord } from '../userDb';
 import { getLevelProgress } from '../../utils/levelHelper';
+import { getCorsHeaders } from '../adminAuth';
 
 console.log('--- Running securityService, userDb & levelHelper tests ---');
 
@@ -41,5 +42,43 @@ assert.equal(midLevel10.level, 10);
 assert.equal(midLevel10.currentXPInTier, 140);
 assert.equal(midLevel10.tierSpan, 280);
 assert.equal(midLevel10.percentage, 50);
+
+// 5. Admin CORS allows decoupled local HTML viewers (Documents by Readdle / file:// / localhost) while blocking external web origins
+const nullOriginCors = getCorsHeaders(
+  new Request('https://afinapp.academiamusicallaclavepop.workers.dev/api/admin/verify', {
+    headers: { origin: 'null' },
+  })
+);
+assert.equal(nullOriginCors['Access-Control-Allow-Origin'], '*');
+assert.equal(nullOriginCors['Access-Control-Allow-Credentials'], undefined);
+
+const fileSchemeCors = getCorsHeaders(
+  new Request('https://afinapp.academiamusicallaclavepop.workers.dev/api/admin/users', {
+    headers: { origin: 'documents://localhost' },
+  })
+);
+assert.equal(fileSchemeCors['Access-Control-Allow-Origin'], '*');
+
+const localhostCors = getCorsHeaders(
+  new Request('https://afinapp.academiamusicallaclavepop.workers.dev/api/admin/users', {
+    headers: { origin: 'http://localhost:8080' },
+  })
+);
+assert.equal(localhostCors['Access-Control-Allow-Origin'], 'http://localhost:8080');
+
+const sameOriginCors = getCorsHeaders(
+  new Request('https://afinapp.academiamusicallaclavepop.workers.dev/api/admin/verify', {
+    headers: { origin: 'https://afinapp.academiamusicallaclavepop.workers.dev' },
+  })
+);
+assert.equal(sameOriginCors['Access-Control-Allow-Origin'], 'https://afinapp.academiamusicallaclavepop.workers.dev');
+assert.equal(sameOriginCors['Access-Control-Allow-Credentials'], 'true');
+
+const untrustedCors = getCorsHeaders(
+  new Request('https://afinapp.academiamusicallaclavepop.workers.dev/api/admin/verify', {
+    headers: { origin: 'https://evil-attacker.example' },
+  })
+);
+assert.equal(untrustedCors['Access-Control-Allow-Origin'], undefined);
 
 console.log('ALL securityAndAuth and levelHelper tests passed successfully!');
