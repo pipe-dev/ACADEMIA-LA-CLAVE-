@@ -154,22 +154,24 @@ export const AudioParticleCanvas: React.FC<AudioParticleCanvasProps> = React.mem
         analyser.getByteFrequencyData(fftBuffer);
       }
 
-      // Calculate Target Hue dynamically based on pitch accuracy (Red -> Yellow -> Green)
+      // Calculate Target Hue dynamically based on logarithmic acoustic pitch accuracy (cents)
       let targetHue = 230; // Default Indigo when idle
       if (isPitchMatched) {
         targetHue = 150; // Emerald Green
-      } else if (isTuningActive && detectedPitch && detectedPitch > 40) {
-        const diff = Math.abs(detectedPitch - targetFrequency);
-        if (diff <= 10) {
+      } else if (isTuningActive && detectedPitch && detectedPitch > 40 && targetFrequency > 0) {
+        const rawCents = 1200 * Math.log2(detectedPitch / targetFrequency);
+        const wrappedCents = ((rawCents + 600) % 1200 + 1200) % 1200 - 600;
+        const absCents = Math.abs(wrappedCents);
+        if (absCents <= 25) {
           targetHue = 145; // Green
-        } else if (diff <= 30) {
+        } else if (absCents <= 60) {
           // Close: Interpolate between Amber/Yellow (48°) and Green (145°)
-          const factor = (30 - diff) / (30 - 10);
+          const factor = (60 - absCents) / (60 - 25);
           targetHue = 48 + factor * 97;
-        } else if (diff <= 75) {
+        } else if (absCents <= 150) {
           // Far: Interpolate between Red (0°) and Amber/Yellow (48°)
-          const factor = (75 - diff) / (75 - 30);
-          targetHue = 0 + factor * 48;
+          const factor = (150 - absCents) / (150 - 60);
+          targetHue = factor * 48;
         } else {
           targetHue = 0; // Pure Red when very off
         }

@@ -4,7 +4,7 @@ import { NoteInfo } from '../utils/voicePlaybackService';
 
 export type Difficulty = 'Calentamiento' | 'Fácil' | 'Medio' | 'Difícil' | 'Maestro';
 export type ChallengeDifficulty = Exclude<Difficulty, 'Calentamiento'>;
-export type ProgressState = Record<ChallengeDifficulty, Record<number, number>>; // 0 = not done, 1-3 = stars
+export type ProgressState = Record<Difficulty, Record<number, number>>; // 0 = not done, 1-3 = stars
 
 export const difficultySettings: Record<Difficulty, { levelCount: number }> = {
   Calentamiento: { levelCount: 12 },
@@ -253,8 +253,153 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
     { time: 1448, instrument: 'kick' },
     { time: 1655, instrument: 'clap' },
     { time: 1862, instrument: 'kick' }
+  ],
+  // Difícil dedicado (Levels 13-24 mapeados a IDs 29-40) - 180 a 235 BPM
+  29: [ // 180 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 667, instrument: 'clap' },
+    { time: 1000, instrument: 'kick' },
+    { time: 1333, instrument: 'kick' },
+    { time: 1667, instrument: 'clap' },
+    { time: 2000, instrument: 'kick' }
+  ],
+  30: [ // 185 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 324, instrument: 'kick' },
+    { time: 649, instrument: 'clap' },
+    { time: 1135, instrument: 'kick' },
+    { time: 1459, instrument: 'kick' },
+    { time: 1946, instrument: 'clap' }
+  ],
+  31: [ // 190 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 474, instrument: 'clap' },
+    { time: 632, instrument: 'kick' },
+    { time: 947, instrument: 'clap' },
+    { time: 1263, instrument: 'kick' },
+    { time: 1579, instrument: 'kick' },
+    { time: 1895, instrument: 'clap' }
+  ],
+  32: [ // 195 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 308, instrument: 'kick' },
+    { time: 615, instrument: 'clap' },
+    { time: 923, instrument: 'clap' },
+    { time: 1231, instrument: 'kick' },
+    { time: 1538, instrument: 'clap' },
+    { time: 1846, instrument: 'kick' }
+  ],
+  33: [ // 200 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 300, instrument: 'kick' },
+    { time: 600, instrument: 'clap' },
+    { time: 1050, instrument: 'kick' },
+    { time: 1200, instrument: 'kick' },
+    { time: 1500, instrument: 'clap' },
+    { time: 1800, instrument: 'clap' }
+  ],
+  34: [ // 205 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 293, instrument: 'kick' },
+    { time: 585, instrument: 'clap' },
+    { time: 878, instrument: 'kick' },
+    { time: 1171, instrument: 'kick' },
+    { time: 1463, instrument: 'clap' },
+    { time: 1756, instrument: 'kick' },
+    { time: 2049, instrument: 'clap' }
+  ],
+  35: [ // 210 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 429, instrument: 'clap' },
+    { time: 571, instrument: 'kick' },
+    { time: 857, instrument: 'clap' },
+    { time: 1143, instrument: 'kick' },
+    { time: 1429, instrument: 'clap' },
+    { time: 1714, instrument: 'kick' },
+    { time: 2000, instrument: 'kick' }
+  ],
+  36: [ // 215 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 279, instrument: 'kick' },
+    { time: 558, instrument: 'clap' },
+    { time: 837, instrument: 'kick' },
+    { time: 977, instrument: 'kick' },
+    { time: 1395, instrument: 'clap' },
+    { time: 1674, instrument: 'kick' },
+    { time: 1953, instrument: 'clap' }
+  ],
+  37: [ // 220 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 273, instrument: 'kick' },
+    { time: 545, instrument: 'clap' },
+    { time: 818, instrument: 'kick' },
+    { time: 1091, instrument: 'clap' },
+    { time: 1364, instrument: 'kick' },
+    { time: 1636, instrument: 'clap' },
+    { time: 1909, instrument: 'kick' }
+  ],
+  38: [ // 225 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 267, instrument: 'kick' },
+    { time: 533, instrument: 'clap' },
+    { time: 800, instrument: 'kick' },
+    { time: 1067, instrument: 'clap' },
+    { time: 1333, instrument: 'kick' },
+    { time: 1600, instrument: 'kick' },
+    { time: 1867, instrument: 'clap' },
+    { time: 2133, instrument: 'clap' }
+  ],
+  39: [ // 230 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 261, instrument: 'kick' },
+    { time: 522, instrument: 'clap' },
+    { time: 783, instrument: 'kick' },
+    { time: 1043, instrument: 'clap' },
+    { time: 1304, instrument: 'kick' },
+    { time: 1565, instrument: 'clap' },
+    { time: 1826, instrument: 'kick' },
+    { time: 2087, instrument: 'clap' }
+  ],
+  40: [ // 235 BPM
+    { time: 0, instrument: 'kick' },
+    { time: 255, instrument: 'kick' },
+    { time: 511, instrument: 'clap' },
+    { time: 766, instrument: 'kick' },
+    { time: 1021, instrument: 'clap' },
+    { time: 1277, instrument: 'kick' },
+    { time: 1532, instrument: 'kick' },
+    { time: 1787, instrument: 'clap' },
+    { time: 2043, instrument: 'clap' }
   ]
 };
+
+export function getRhythmChallengeConfig(
+  difficulty: Difficulty,
+  level: number
+): { pattern: { time: number; instrument: 'clap' | 'kick' }[]; bpm: number; patternId: number } {
+  if (difficulty === 'Maestro') {
+    const patternId = level + 14; // Niveles 7-14 -> patrones 21-28 (220-290 BPM)
+    return {
+      patternId,
+      pattern: rhythmPatterns[patternId] || rhythmPatterns[21],
+      bpm: 220 + (level - 7) * 10,
+    };
+  }
+  if (difficulty === 'Difícil') {
+    const patternId = level + 16; // Niveles 13-24 -> patrones 29-40 (180-235 BPM)
+    return {
+      patternId,
+      pattern: rhythmPatterns[patternId] || rhythmPatterns[29],
+      bpm: 180 + (level - 13) * 5,
+    };
+  }
+  const patternId = level; // Fácil (7-12: 80-130 BPM) y Medio (13-20: 140-210 BPM)
+  return {
+    patternId,
+    pattern: rhythmPatterns[patternId] || rhythmPatterns[7],
+    bpm: 80 + (patternId - 7) * 10,
+  };
+}
 
 export const completionPhrases = [
   '¡Perfecto!',

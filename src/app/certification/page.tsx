@@ -1,7 +1,7 @@
 // src/app/certification/page.tsx
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -18,9 +18,66 @@ import { audioService } from '@/utils/audioService';
 import { CautionTapeRibbon } from '@/components/ui/CautionTapeRibbon';
 
 export default function CertificationPage() {
+  const [certUnlocked, setCertUnlocked] = useState(false);
+  const [checkedStorage, setCheckedStorage] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('laclave_units_v8');
+      if (raw) {
+        const units = JSON.parse(raw) as Array<{
+          id?: number;
+          nodes?: Array<{ id?: string; type?: string; title?: string; status?: string }>;
+        }>;
+        const unit4 = Array.isArray(units) ? units.find((u) => u.id === 4) : undefined;
+        const unlocked = Boolean(
+          unit4?.nodes?.some(
+            (n) =>
+              (n.id === 'u4-node33.5' || n.type === 'exam' || Boolean(n.title?.toLowerCase().includes('evaluaci'))) &&
+              n.status === 'completed'
+          )
+        );
+        setCertUnlocked(unlocked);
+      }
+    } catch {
+      setCertUnlocked(false);
+    } finally {
+      setCheckedStorage(true);
+    }
+  }, []);
+
   const handleBack = () => {
     audioService.playClickSound();
   };
+
+  if (checkedStorage && !certUnlocked) {
+    return (
+      <main className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 md:p-10 relative overflow-hidden select-none">
+        <div className="w-full max-w-lg z-10 space-y-6">
+          <div className="rounded-3xl bg-slate-950/90 border border-slate-800 p-8 text-center space-y-5 shadow-2xl">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 mx-auto">
+              <Lock className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-2xl font-black font-heading text-white">
+                Certificación Bloqueada
+              </h1>
+              <p className="text-sm text-slate-400 leading-relaxed">
+                Debes completar todo el recorrido de la Academia y aprobar la{' '}
+                <strong className="text-amber-300">Evaluación Final del Módulo 4</strong> para acceder a tu certificación oficial.
+              </p>
+            </div>
+            <Link href="/" onClick={handleBack} className="inline-block w-full sm:w-auto">
+              <Button className="w-full sm:w-auto px-8 h-12 rounded-2xl font-bold bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer gap-2">
+                <ArrowLeft className="w-4 h-4" />
+                Volver a la Academia
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 md:p-10 relative overflow-hidden select-none">

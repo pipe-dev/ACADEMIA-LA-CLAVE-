@@ -40,13 +40,17 @@ export const PitchStabilityChart: React.FC<PitchStabilityChartProps> = React.mem
   const trailRef = useRef<TrailPoint[]>([]);
   const lastRecordTimeRef = useRef<number>(0);
   const lastMetricsUpdateRef = useRef<number>(0);
+  const hasTrailDataRef = useRef<boolean>(false);
 
   const [stabilityPercent, setStabilityPercent] = useState<number>(0);
+  const [hasTrailData, setHasTrailData] = useState<boolean>(false);
 
   // Reset when target note changes or tuner stops
   useEffect(() => {
     trailRef.current = [];
     targetDiffHzRef.current = null;
+    hasTrailDataRef.current = false;
+    setHasTrailData(false);
     setStabilityPercent(0);
   }, [targetFrequency, isTuningActive]);
 
@@ -122,6 +126,10 @@ export const PitchStabilityChart: React.FC<PitchStabilityChartProps> = React.mem
         inTune: isCurrentlyTunedRef.current,
         active: isSinging
       });
+      if (!hasTrailDataRef.current) {
+        hasTrailDataRef.current = true;
+        setHasTrailData(true);
+      }
 
       // Prune points older than rolling duration
       const cutoff = now - durationMs;
@@ -281,7 +289,7 @@ export const PitchStabilityChart: React.FC<PitchStabilityChartProps> = React.mem
     };
   }, [draw]);
 
-  const hasData = isTuningActive && trailRef.current.length > 0;
+  const hasData = isTuningActive && hasTrailData;
 
   return (
     <div id="tour-tuner-stability" className="bg-white dark:bg-[#102034] rounded-3xl p-5 border border-slate-100 dark:border-[#1b2b3f] shadow-[0_4px_20px_rgba(0,0,0,0.05)] space-y-3.5 transition-colors">
@@ -340,7 +348,7 @@ export const PitchStabilityChart: React.FC<PitchStabilityChartProps> = React.mem
         <span>Estabilidad: <strong className="text-slate-700 dark:text-slate-200">{stabilityPercent}%</strong></span>
         <span className="flex items-center gap-1">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          {effectiveToleranceCents >= 25 ? 'Permisivo (±28¢)' : effectiveToleranceCents >= 18 ? 'Medio (±20¢)' : 'Estricto (±10¢)'}
+          {`${effectiveToleranceCents >= 25 ? 'Permisivo' : effectiveToleranceCents >= 15 ? 'Medio' : 'Estricto'} (±${Math.round(effectiveToleranceCents)}¢)`}
         </span>
       </div>
     </div>

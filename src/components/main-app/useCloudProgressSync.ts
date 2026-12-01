@@ -1,17 +1,24 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { UserStats } from '../../types';
 import { mutationQueue } from '@/lib/mutationQueue';
+import { DAILY_QUESTS_STORAGE_KEY, LEGACY_DAILY_QUESTS_STORAGE_KEY } from '@/utils/dailyQuestsEngine';
+import { SYNC_OWNER_STORAGE_KEY, clearAccountProgressStorage } from '@/utils/accountStorage';
+import { setStoredStreakFreezes } from '@/utils/streakPrompt';
 
 interface UseCloudProgressSyncParams {
   userStats: UserStats;
   setUserStats: React.Dispatch<React.SetStateAction<UserStats>>;
   isOnline: boolean;
+  sessionUser: { id: string; name: string } | null;
+  onHydrateUnits: (rawJson: string | null) => void;
+  onHydrateDailyQuests: (rawJson: string | null) => void;
+  onResetLocalState: (fallbackName?: string) => void;
 }
 
 const STORAGE_KEY_PENDING = 'laclave_progress_sync_pending';
 const STORAGE_KEY_LAST_HASH = 'laclave_progress_last_synced_hash';
 
-function computePayloadHash(payload: any): string {
+function computePayloadHash(payload: unknown): string {
   try {
     const str = JSON.stringify(payload);
     let hash = 0;
@@ -29,18 +36,31 @@ export function useCloudProgressSync({
   userStats,
   setUserStats,
   isOnline,
+  sessionUser,
+  onHydrateUnits,
+  onHydrateDailyQuests,
+  onResetLocalState,
 }: UseCloudProgressSyncParams) {
   const initialSyncDone = useRef(false);
+  const lastSyncedUserIdRef = useRef<string | null>(null);
   const isSyncingRef = useRef(false);
   const lastSyncedHash = useRef<string>(
     typeof window !== 'undefined' ? (localStorage.getItem(STORAGE_KEY_LAST_HASH) || '') : ''
   );
 
+  const sessionUserId = sessionUser?.id || null;
+  const sessionUserName = sessionUser?.name || undefined;
+
   const getFullProgressPayload = useCallback(() => {
+    const questsRaw =
+      typeof window !== 'undefined'
+        ? (localStorage.getItem(DAILY_QUESTS_STORAGE_KEY) ?? localStorage.getItem(LEGACY_DAILY_QUESTS_STORAGE_KEY))
+        : null;
+
     return {
       userStats,
       unitsProgress: typeof window !== 'undefined' ? localStorage.getItem('laclave_units_v8') : null,
-      dailyQuests: typeof window !== 'undefined' ? localStorage.getItem('laclave_daily_quests_state_v2') : null,
+      dailyQuests: questsRaw,
       vocalRange: typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_saved') : null,
       vocalRangeClassification: typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_classification') : null,
       voiceGender: typeof window !== 'undefined' ? localStorage.getItem('laclave_voice_gender') : null,
@@ -49,7 +69,7 @@ export function useCloudProgressSync({
 
   // Synchronize payload to Cloudflare D1
   const syncToCloud = useCallback(async (isExiting = false) => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !sessionUserId || !initialSyncDone.current) return;
     if (!navigator.onLine && !isExiting) {
       localStorage.setItem(STORAGE_KEY_PENDING, 'true');
       return;
@@ -75,15 +95,25 @@ export function useCloudProgressSync({
 
     try {
       if (isExiting) {
-        // Guard 3: Use keepalive fetch when tab/app is closing
-        fetch('/api/user/progress', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: bodyData,
-          keepalive: true,
-        }).catch(() => {});
-        localStorage.setItem(STORAGE_KEY_LAST_HASH, currentHash);
-        localStorage.removeItem(STORAGE_KEY_PENDING);
+        const bodyBytes = typeof Blob !== 'undefined' ? new Blob([bodyData]).size : bodyData.length;
+        localStorage.setItem(STORAGE_KEY_PENDING, 'true');
+        // El límite real de keepalive en navegadores ronda ~64 KB; no marcar completado si excede o antes de confirmar respuesta
+        if (bodyBytes <= 60000) {
+          fetch('/api/user/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyData,
+            keepalive: true,
+          })
+            .then((res) => {
+              if (res.ok) {
+                lastSyncedHash.current = currentHash;
+                localStorage.setItem(STORAGE_KEY_LAST_HASH, currentHash);
+                localStorage.removeItem(STORAGE_KEY_PENDING);
+              }
+            })
+            .catch(() => {});
+        }
         return;
       }
 
@@ -107,31 +137,67 @@ export function useCloudProgressSync({
     } finally {
       isSyncingRef.current = false;
     }
-  }, [getFullProgressPayload, userStats.xp, userStats.level, userStats.streak]);
+  }, [getFullProgressPayload, sessionUserId, userStats.xp, userStats.level, userStats.streak]);
 
-  // 1. Initial sync on app load: pull full cloud progress
+  // 1. Initial sync on app load / account switch: pull full cloud progress
   useEffect(() => {
+    if (!sessionUserId) return;
+
+    if (lastSyncedUserIdRef.current !== sessionUserId) {
+      initialSyncDone.current = false;
+      lastSyncedUserIdRef.current = sessionUserId;
+    }
+
     if (!isOnline || initialSyncDone.current) return;
 
     let isMounted = true;
     async function loadCloudProgress() {
       try {
-        const res = await fetch('/api/user/progress', { method: 'GET' });
+        const previousOwner = localStorage.getItem(SYNC_OWNER_STORAGE_KEY);
+        const switchedAccount = Boolean(previousOwner && previousOwner !== sessionUserId);
+
+        if (switchedAccount) {
+          clearAccountProgressStorage();
+          lastSyncedHash.current = '';
+        }
+
+        const res = await fetch('/api/user/progress', { method: 'GET', cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        if (data.success && data.progress && data.progress.progress_data && isMounted) {
+
+        if (!isMounted) return;
+
+        if (data.success && data.progress && data.progress.progress_data) {
           const parsed = JSON.parse(data.progress.progress_data);
           const cloudStats = parsed.userStats || parsed;
+          const shouldHydrate =
+            switchedAccount ||
+            (cloudStats && typeof cloudStats.xp === 'number' && cloudStats.xp >= (userStats.xp || 0));
 
-          // If cloud has newer/higher XP
-          if (cloudStats && typeof cloudStats.xp === 'number' && cloudStats.xp >= (userStats.xp || 0)) {
+          if (shouldHydrate && cloudStats) {
+            if (typeof cloudStats.streakFreezes === 'number') {
+              setStoredStreakFreezes(cloudStats.streakFreezes);
+            }
+
             setUserStats((prev) => {
-              const localName = (typeof window !== 'undefined' ? localStorage.getItem('laclave_user_name') : null) || prev.name;
-              const localAvatar = (typeof window !== 'undefined' ? localStorage.getItem('laclave_user_avatar') : null) || prev.avatarUrl;
-              const localRange = (typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_classification') : null) || prev.vocalRange;
+              const localName = !switchedAccount
+                ? ((typeof window !== 'undefined' ? localStorage.getItem('laclave_user_name') : null) || prev.name)
+                : null;
+              const localAvatar = !switchedAccount
+                ? ((typeof window !== 'undefined' ? localStorage.getItem('laclave_user_avatar') : null) || prev.avatarUrl)
+                : null;
+              const localRange = !switchedAccount
+                ? ((typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_classification') : null) || prev.vocalRange)
+                : null;
 
-              const chosenName = (localName && localName !== 'Alex' && localName.trim()) ? localName.trim() : (cloudStats.name || prev.name);
-              const chosenAvatar = (localAvatar && !localAvatar.includes('avatar-soprano.svg')) ? localAvatar : (cloudStats.avatarUrl || prev.avatarUrl);
+              const chosenName =
+                localName && localName !== 'Alex' && localName.trim()
+                  ? localName.trim()
+                  : cloudStats.name || sessionUserName || prev.name;
+              const chosenAvatar =
+                localAvatar && !localAvatar.includes('avatar-soprano.svg')
+                  ? localAvatar
+                  : cloudStats.avatarUrl || prev.avatarUrl;
               const chosenRange = localRange || cloudStats.vocalRange || prev.vocalRange;
 
               return {
@@ -140,23 +206,47 @@ export function useCloudProgressSync({
                 name: chosenName,
                 avatarUrl: chosenAvatar,
                 vocalRange: chosenRange,
-                xp: cloudStats.xp,
-                level: cloudStats.level || prev.level,
-                streak: cloudStats.streak || prev.streak,
+                xp: typeof cloudStats.xp === 'number' ? cloudStats.xp : 0,
+                level: cloudStats.level || 1,
+                streak: cloudStats.streak || 0,
               };
             });
 
-            if (parsed.unitsProgress) localStorage.setItem('laclave_units_v8', parsed.unitsProgress);
-            if (parsed.dailyQuests) localStorage.setItem('laclave_daily_quests_state_v2', parsed.dailyQuests);
+            if (parsed.unitsProgress) {
+              onHydrateUnits(parsed.unitsProgress);
+            } else if (switchedAccount) {
+              onHydrateUnits(null);
+            }
+
+            const cloudQuests =
+              typeof parsed.dailyQuests === 'string'
+                ? parsed.dailyQuests
+                : parsed.dailyQuests
+                  ? JSON.stringify(parsed.dailyQuests)
+                  : null;
+            if (cloudQuests) {
+              onHydrateDailyQuests(cloudQuests);
+            } else if (switchedAccount) {
+              onHydrateDailyQuests(null);
+            }
+
             if (parsed.vocalRange) localStorage.setItem('laclave_vocal_range_saved', parsed.vocalRange);
-            if (parsed.vocalRangeClassification) localStorage.setItem('laclave_vocal_range_classification', parsed.vocalRangeClassification);
+            if (parsed.vocalRangeClassification) {
+              localStorage.setItem('laclave_vocal_range_classification', parsed.vocalRangeClassification);
+            }
             if (parsed.voiceGender) localStorage.setItem('laclave_voice_gender', parsed.voiceGender);
           }
+        } else if (switchedAccount) {
+          onResetLocalState(sessionUserName);
+        }
+
+        if (sessionUserId) {
+          localStorage.setItem(SYNC_OWNER_STORAGE_KEY, sessionUserId);
         }
         initialSyncDone.current = true;
 
-        // If there were pending offline edits, sync them now
-        if (localStorage.getItem(STORAGE_KEY_PENDING) === 'true') {
+        // If there were pending offline edits for the same account, sync them now
+        if (!switchedAccount && localStorage.getItem(STORAGE_KEY_PENDING) === 'true') {
           syncToCloud(false);
         }
       } catch {
@@ -169,7 +259,17 @@ export function useCloudProgressSync({
     return () => {
       isMounted = false;
     };
-  }, [isOnline, setUserStats, userStats.xp, syncToCloud]);
+  }, [
+    isOnline,
+    onHydrateDailyQuests,
+    onHydrateUnits,
+    onResetLocalState,
+    sessionUserId,
+    sessionUserName,
+    setUserStats,
+    syncToCloud,
+    userStats.xp,
+  ]);
 
   // 2. Guard 1: Debounced save when userStats change
   useEffect(() => {

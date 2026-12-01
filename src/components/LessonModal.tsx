@@ -344,7 +344,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   }}
                   onSaveRange={() => {
                     unlockOrientation();
-                    onCompleteNode(node.id, node.xpReward);
+                    setStep('practice');
                     triggerStarRatingResults(4);
                   }}
                 />
@@ -459,6 +459,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     }}
                     onRetry={() => {
                       audioService.playClickSound();
+                      setExamStage('questions_part1');
                       setQuizQuestionIdx(0);
                       setQuizAnswers(new Array(activeQuestions.length).fill(null));
                       setUnit3ExamLevelIndex(0);

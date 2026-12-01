@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
 import { d1Db } from '@/lib/d1Client';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
 export async function POST(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
+    const rate = await checkRateLimitDistributed(`friends_search_${authUser.id}`, 30, 60000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas busquedas seguidas.' }, { status: 429 });
+    }
+
     const body = await req.json();
-    const code = (body.code || '').trim().toUpperCase();
+    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase().slice(0, 32) : '';
 
     if (!code) {
       return NextResponse.json({ error: 'Codigo de amigo requerido' }, { status: 400 });
@@ -37,8 +49,7 @@ export async function POST(req: Request) {
         isOnline: true
       }
     });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Error interno';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 });
   }
 }

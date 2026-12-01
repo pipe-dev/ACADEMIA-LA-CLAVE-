@@ -202,8 +202,6 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
         unit4Audio.unlock();
         ensureMic();
         handleTap();
-      } else if (e.code === 'KeyW' && phaseRef.current !== 'winning') {
-        winReached(spawnMilestone(width, height));
       }
     };
     window.addEventListener('keydown', handleKey);

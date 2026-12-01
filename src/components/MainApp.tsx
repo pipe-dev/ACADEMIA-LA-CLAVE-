@@ -85,13 +85,20 @@ export default function MainApp() {
     handleToggleAmbientSound,
   } = useThemeAndZen();
 
-  // App Listeners & PWA
-  const { isOnline, sharedData, setSharedData, pwaInstall } = useGlobalAppListeners({
-    userStreak: 1, // Will be updated via hook or userStats
-    showSplash,
-    activeTab,
-    onTabChange: handleTabChange,
+  // Synced network status for useGlobalGameState before listeners hook runs with real userStreak
+  const [networkOnline, setNetworkOnline] = useState<boolean>(() => {
+    return typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true;
   });
+  useEffect(() => {
+    const goOnline = () => setNetworkOnline(true);
+    const goOffline = () => setNetworkOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   // Global Game State (UserStats, Quests, Units, Lives, Streak)
   const {
@@ -99,6 +106,9 @@ export default function MainApp() {
     setUserStats,
     quests,
     units,
+    hydrateUnits,
+    hydrateDailyQuests,
+    resetLocalAccountProgress,
     toasts,
     removeToast,
     progressBadgeCount,
@@ -123,10 +133,11 @@ export default function MainApp() {
     handleLoseLife,
     handleGainLife,
     handleBuyLife,
+    handleBuyStreakFreeze,
     handleUseCourtesySong,
   } = useGlobalGameState({
     activeTab,
-    isOnline,
+    isOnline: networkOnline,
     onOpenUnit1Celebration: () => {
       setSelectedNode(null);
       setShowUnitCelebration(true);
@@ -142,6 +153,14 @@ export default function MainApp() {
     onSetActiveTab: setActiveTab,
   });
 
+  // App Listeners & PWA (receives real userStats.streak)
+  const { isOnline, sharedData, setSharedData, pwaInstall } = useGlobalAppListeners({
+    userStreak: userStats.streak || 0,
+    showSplash,
+    activeTab,
+    onTabChange: handleTabChange,
+  });
+
   // Live session guard: redirects to /login immediately if expired or blocked in DB
   const { sessionUser, checkSession } = useSessionGuard();
 
@@ -150,6 +169,10 @@ export default function MainApp() {
     userStats,
     setUserStats,
     isOnline,
+    sessionUser,
+    onHydrateUnits: hydrateUnits,
+    onHydrateDailyQuests: hydrateDailyQuests,
+    onResetLocalState: resetLocalAccountProgress,
   });
 
   // Evaluación del Módulo 4 (u4-node33.5): se marca completado al cerrar la celebración.
@@ -351,7 +374,8 @@ export default function MainApp() {
         onGainLife={handleGainLife}
         onLoseLife={handleLoseLife}
         onBuyLife={handleBuyLife}
-        onUpdateStats={(updated) => setUserStats((prev) => ({ ...prev, ...updated }))}
+        onBuyStreakFreeze={handleBuyStreakFreeze}
+        onUpdateStats={handleUpdateStats}
         onZenOverlayFinished={() => setShowZenOverlay(false)}
         onFinishSplash={() => setShowSplash(false)}
         onStartSplash={() => setShowSplash(true)}

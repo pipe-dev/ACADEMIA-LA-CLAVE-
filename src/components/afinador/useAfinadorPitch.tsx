@@ -273,7 +273,7 @@ export function useAfinadorPitch({
       lastStateUpdateRef.current = nowTime;
 
       setVolume(vol);
-      if (pitchHz > 50 && pitchHz < 1000) {
+      if (pitchHz > 50 && pitchHz <= 1250) {
         setDetectedPitch(Math.round(pitchHz));
 
         const currTarget = activeTargetNoteRef.current || selectedNoteRef.current;

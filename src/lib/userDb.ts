@@ -28,63 +28,36 @@ export interface UserProgressRecord {
   updated_at: string;
 }
 
-import { executeD1Query, getNativeD1, getD1EnvVar } from './d1Binding';
+import { executeD1Query, getD1EnvVar, isD1Configured, isProductionRuntime } from './d1Binding';
 
 interface LocalDatabaseState {
   users: UserRecord[];
   progress: UserProgressRecord[];
 }
 
-const isCloudflareConfigured = () => Boolean(
-  getNativeD1() || (
-    getD1EnvVar('CLOUDFLARE_D1_ACCOUNT_ID') &&
-    getD1EnvVar('CLOUDFLARE_D1_DATABASE_ID') &&
-    getD1EnvVar('CLOUDFLARE_D1_API_TOKEN')
-  )
-);
-
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE_PATH = path.join(DATA_DIR, 'afinapp_db.json');
 
-function getDefaultSeedUsers(): UserRecord[] {
+function getOptionalDevSeedUsers(): UserRecord[] {
+  const email = process.env.DEV_SEED_USER_EMAIL?.trim().toLowerCase();
+  const accessKey = process.env.DEV_SEED_USER_KEY?.trim();
+  if (!email || !accessKey || isProductionRuntime()) {
+    return [];
+  }
+
   const now = new Date();
   const plus30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-  const plus90Days = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString();
-  const plus365Days = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
-
   return [
     {
-      id: 'usr_demo_1001',
-      name: 'Estudiante Demo',
-      email: 'demo@canto.com',
-      access_key: 'clave123',
+      id: `usr_dev_${crypto.randomBytes(4).toString('hex')}`,
+      name: process.env.DEV_SEED_USER_NAME?.trim() || 'Developer User',
+      email,
+      access_key: accessKey,
       status: 'active',
       expires_at: plus30Days,
       created_at: now.toISOString(),
-      notes: 'Cuenta demo de bienvenida',
-      role: 'student',
-    },
-    {
-      id: 'usr_iglesia_1002',
-      name: 'Grupo Coral Iglesia',
-      email: 'iglesia@canto.com',
-      access_key: 'grupoiglesia',
-      status: 'active',
-      expires_at: plus90Days,
-      created_at: now.toISOString(),
-      notes: 'Convenio grupal coro',
-      role: 'student',
-    },
-    {
-      id: 'usr_admin_master',
-      name: 'Administrador Maestro',
-      email: 'admin@laclave.com',
-      access_key: 'admin123',
-      status: 'active',
-      expires_at: plus365Days,
-      created_at: now.toISOString(),
-      notes: 'Cuenta directiva de academia',
-      role: 'admin',
+      notes: 'Seed local provista por DEV_SEED_USER_*',
+      role: process.env.DEV_SEED_USER_ROLE === 'admin' ? 'admin' : 'student',
     },
   ];
 }
@@ -96,7 +69,7 @@ function loadLocalState(): LocalDatabaseState {
     }
     if (!fs.existsSync(DB_FILE_PATH)) {
       const initialState: LocalDatabaseState = {
-        users: getDefaultSeedUsers(),
+        users: getOptionalDevSeedUsers(),
         progress: [],
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(initialState, null, 2), 'utf-8');
@@ -105,13 +78,13 @@ function loadLocalState(): LocalDatabaseState {
     const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
     const parsed = JSON.parse(raw);
     return {
-      users: parsed.users || [],
-      progress: parsed.progress || [],
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      progress: Array.isArray(parsed.progress) ? parsed.progress : [],
     };
   } catch (err) {
     console.error('Error reading local AfinApp database file:', err);
     return {
-      users: getDefaultSeedUsers(),
+      users: [],
       progress: [],
     };
   }
@@ -137,9 +110,10 @@ export function computeUserEffectiveStatus(user: UserRecord): {
   const isBlocked = user.status === 'blocked';
   const now = Date.now();
   const expiryTime = new Date(user.expires_at).getTime();
-  const diffMs = expiryTime - now;
-  const daysRemaining = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-  const isExpired = diffMs <= 0;
+  const hasValidExpiry = Number.isFinite(expiryTime);
+  const diffMs = hasValidExpiry ? expiryTime - now : -1;
+  const daysRemaining = hasValidExpiry ? Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24))) : 0;
+  const isExpired = !hasValidExpiry || diffMs <= 0;
 
   let effectiveStatus: UserStatus = 'active';
   if (isBlocked) {
@@ -167,7 +141,7 @@ async function executeCloudflareQuery(sql: string, params: any[] = []): Promise<
 export const userDb = {
   async getUserByEmail(email: string): Promise<UserRecord | null> {
     const normalized = email.trim().toLowerCase();
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1',
@@ -176,7 +150,7 @@ export const userDb = {
         return rows[0] || null;
       } catch (e: any) {
         console.error('Cloudflare getUserByEmail error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al buscar usuario por correo: ${e.message || e}`);
         }
       }
@@ -189,7 +163,7 @@ export const userDb = {
   async getUserByName(name: string): Promise<UserRecord | null> {
     const clean = name.trim().toLowerCase();
     if (!clean) return null;
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM users WHERE LOWER(name) = ? OR LOWER(email) = ? OR LOWER(email) LIKE ? LIMIT 1',
@@ -198,6 +172,9 @@ export const userDb = {
         return rows[0] || null;
       } catch (e: any) {
         console.error('Cloudflare getUserByName error:', e);
+        if (isProductionRuntime()) {
+          throw new Error(`Error en D1 al buscar usuario por nombre: ${e.message || e}`);
+        }
       }
     }
 
@@ -207,7 +184,7 @@ export const userDb = {
 
   async getUserByKey(key: string): Promise<UserRecord | null> {
     const cleanKey = key.trim();
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM users WHERE access_key = ? LIMIT 1',
@@ -216,7 +193,7 @@ export const userDb = {
         return rows[0] || null;
       } catch (e: any) {
         console.error('Cloudflare getUserByKey error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al buscar usuario por clave: ${e.message || e}`);
         }
       }
@@ -227,7 +204,7 @@ export const userDb = {
   },
 
   async getUserById(id: string): Promise<UserRecord | null> {
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM users WHERE id = ? LIMIT 1',
@@ -236,7 +213,7 @@ export const userDb = {
         return rows[0] || null;
       } catch (e: any) {
         console.error('Cloudflare getUserById error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al buscar usuario por ID: ${e.message || e}`);
         }
       }
@@ -248,14 +225,14 @@ export const userDb = {
 
   async listUsers(search?: string): Promise<UserRecord[]> {
     let list: UserRecord[] = [];
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         list = await executeCloudflareQuery(
           'SELECT * FROM users ORDER BY created_at DESC'
         );
       } catch (e: any) {
         console.error('Cloudflare listUsers error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al listar usuarios: ${e.message || e}`);
         }
         list = loadLocalState().users;
@@ -306,7 +283,7 @@ export const userDb = {
       role: data.role || 'student',
     };
 
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         await executeCloudflareQuery(
           `INSERT INTO users (id, name, email, access_key, status, expires_at, created_at, notes, role)
@@ -326,7 +303,7 @@ export const userDb = {
         return newUser;
       } catch (e: any) {
         console.error('Cloudflare createUser error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error al registrar alumno en D1: ${e.message || e}`);
         }
       }
@@ -352,7 +329,7 @@ export const userDb = {
     ]);
     const validFields = Object.keys(updates).filter((f) => ALLOWED_COLUMNS.has(f));
 
-    if (isCloudflareConfigured() && validFields.length > 0) {
+    if (isD1Configured() && validFields.length > 0) {
       try {
         const setClause = validFields.map((f) => `\`${f}\` = ?`).join(', ');
         const values = validFields.map((f) => (updates as any)[f]);
@@ -364,7 +341,7 @@ export const userDb = {
         if (updated) return updated;
       } catch (e: any) {
         console.error('Cloudflare updateUser error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error al actualizar alumno en D1: ${e.message || e}`);
         }
       }
@@ -385,7 +362,7 @@ export const userDb = {
 
     const currentExpiry = new Date(user.expires_at).getTime();
     const now = Date.now();
-    const baseTime = currentExpiry > now ? currentExpiry : now;
+    const baseTime = Number.isFinite(currentExpiry) && currentExpiry > now ? currentExpiry : now;
     const newExpiry = new Date(
       baseTime + Math.max(1, additionalDays) * 24 * 60 * 60 * 1000
     ).toISOString();
@@ -405,13 +382,14 @@ export const userDb = {
   },
 
   async deleteUser(id: string): Promise<boolean> {
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
+        await executeCloudflareQuery('DELETE FROM user_progress WHERE user_id = ?', [id]);
         await executeCloudflareQuery('DELETE FROM users WHERE id = ?', [id]);
         return true;
       } catch (e: any) {
         console.error('Cloudflare deleteUser error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error al eliminar alumno en D1: ${e.message || e}`);
         }
       }
@@ -419,13 +397,14 @@ export const userDb = {
 
     const state = loadLocalState();
     const nextUsers = state.users.filter((u) => u.id !== id);
-    saveLocalState({ ...state, users: nextUsers });
+    const nextProgress = state.progress.filter((p) => p.user_id !== id);
+    saveLocalState({ ...state, users: nextUsers, progress: nextProgress });
     return true;
   },
 
   async getUserProgress(userIdOrEmail: string): Promise<UserProgressRecord | null> {
     const needle = userIdOrEmail.trim().toLowerCase();
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM user_progress WHERE user_id = ? OR LOWER(user_email) = ? LIMIT 1',
@@ -435,7 +414,7 @@ export const userDb = {
         return null;
       } catch (e: any) {
         console.error('Cloudflare getUserProgress error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al consultar progreso: ${e.message || e}`);
         }
       }
@@ -468,7 +447,7 @@ export const userDb = {
       updated_at: now,
     };
 
-    if (isCloudflareConfigured()) {
+    if (isD1Configured()) {
       try {
         await executeCloudflareQuery(
           `INSERT INTO user_progress (user_id, user_email, xp, level, streak, progress_data, updated_at)
@@ -493,7 +472,7 @@ export const userDb = {
         return record;
       } catch (e: any) {
         console.error('Cloudflare saveUserProgress error:', e);
-        if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
           throw new Error(`Error en D1 al guardar progreso: ${e.message || e}`);
         }
       }

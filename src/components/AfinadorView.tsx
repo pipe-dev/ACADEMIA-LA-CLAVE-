@@ -12,7 +12,7 @@ import {
   Difficulty,
   ChallengeDifficulty,
   difficultyLevels,
-  rhythmPatterns
+  getRhythmChallengeConfig
 } from '../data/tunerLevelsData';
 import { PitchStabilityChart } from './PitchStabilityChart';
 import { TunerRhythmView } from './TunerRhythmView';
@@ -230,11 +230,19 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     setIsLevelFailed: pitchHook.setIsLevelFailed
   };
 
+  const recordListenedNote = useCallback(() => {
+    try {
+      const prev = parseInt(localStorage.getItem('laclave_notes_listened_total') || '0', 10) || 0;
+      localStorage.setItem('laclave_notes_listened_total', String(prev + 1));
+    } catch {}
+  }, []);
+
   const handlePlayReferenceNote = useCallback(() => {
+    recordListenedNote();
     pitchHook.registerPlayedNote(activeTargetNote.fullName || (activeTargetNote.name + activeTargetNote.octave));
     audioService.pauseMicrophoneForPlayback(2000);
     voicePlayback.playVoiceNote(activeTargetNote, gender, 2.0);
-  }, [activeTargetNote, gender, pitchHook]);
+  }, [activeTargetNote, gender, pitchHook, recordListenedNote]);
 
   const handleSelectOctave = useCallback((oct: number) => {
     setSelectedOctave(oct);
@@ -244,6 +252,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
       setSelectedNote(matching);
       pitchHook.registerPlayedNote(matching.fullName || (matching.name + matching.octave));
       if (tunerMode === 'libre') {
+        recordListenedNote();
         audioService.pauseMicrophoneForPlayback(2000);
         voicePlayback.playVoiceNote(
           { name: matching.displayName || matching.name, midi: matching.midi, frequency: matching.frequency, octave: matching.octave },
@@ -252,12 +261,13 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         );
       }
     }
-  }, [effectiveRangeData, gender, pitchHook, selectedNote.name, tunerMode]);
+  }, [effectiveRangeData, gender, pitchHook, recordListenedNote, selectedNote.name, tunerMode]);
 
   const handleSelectNote = (note: ChromaticNoteButtonInfo) => {
     if (tunerMode === 'niveles') {
       const isTarget = activeTargetNote.midi != null && note.midi != null ? activeTargetNote.midi === note.midi : activeTargetNote.name.toUpperCase() === note.name.toUpperCase();
       if (!isTarget) return;
+      recordListenedNote();
       pitchHook.registerPlayedNote(activeTargetNote.fullName || (activeTargetNote.name + activeTargetNote.octave));
       audioService.pauseMicrophoneForPlayback(2000);
       voicePlayback.playVoiceNote(activeTargetNote, gender, 2.0);
@@ -268,6 +278,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     setSelectedOctave(note.octave);
     pitchHook.setIsPitchMatched(false);
     pitchHook.setDetectedPitch(null);
+    recordListenedNote();
     pitchHook.registerPlayedNote(note.fullName || (note.name + note.octave));
     audioService.pauseMicrophoneForPlayback(2000);
     voicePlayback.playVoiceNote(
@@ -338,11 +349,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     levelsHook.selectedDifficulty !== 'Calentamiento' &&
     difficultyLevels[levelsHook.selectedDifficulty as ChallengeDifficulty]?.[levelsHook.currentLevel - 1] === 0;
 
-  // Maestro rhythm levels use the hardest patterns (220-250 BPM)
-  const rhythmPatternIndex =
-    levelsHook.selectedDifficulty === 'Maestro'
-      ? levelsHook.currentLevel + 14
-      : levelsHook.currentLevel;
+  const rhythmConfig = getRhythmChallengeConfig(levelsHook.selectedDifficulty, levelsHook.currentLevel);
 
   // ─── 7. Early Returns for Sub-Views ───────────────────────────────
   if (activeSubView) {
@@ -454,8 +461,8 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
       ) : isRhythmActive ? (
         <TunerRhythmView
           level={levelsHook.currentLevel}
-          pattern={rhythmPatterns[rhythmPatternIndex] || rhythmPatterns[7]}
-          bpm={80 + (rhythmPatternIndex - 7) * 10}
+          pattern={rhythmConfig.pattern}
+          bpm={rhythmConfig.bpm}
           onSuccess={(score) => levelsHook.handleLevelVictory(score)}
           onFail={() => {
             if (onLoseLife) {

@@ -144,18 +144,27 @@ export function recordVocalRangeEvaluation(
           finalMaxHz = prevMaxHz;
           finalNoteMax = prev.noteMax || hzToNoteName(prevMaxHz).fullName;
         }
-        const gender = range.gender || prev.gender || 'femenino';
-        finalClassification = classifyVoice(finalMinHz, finalMaxHz, gender === 'femenino' ? 'female' : 'male').classification;
-      }
+        const resolvedGender = range.gender || prev.gender || 'femenino';
+        finalClassification = classifyVoice(finalMinHz, finalMaxHz, resolvedGender === 'femenino' ? 'female' : 'male').classification;
 
-      savedRange = {
-        minHz: finalMinHz,
-        maxHz: finalMaxHz,
-        noteMin: finalNoteMin,
-        noteMax: finalNoteMax,
-        classification: finalClassification,
-        gender: range.gender
-      };
+        savedRange = {
+          minHz: finalMinHz,
+          maxHz: finalMaxHz,
+          noteMin: finalNoteMin,
+          noteMax: finalNoteMax,
+          classification: finalClassification,
+          gender: resolvedGender
+        };
+      } else {
+        savedRange = {
+          minHz: finalMinHz,
+          maxHz: finalMaxHz,
+          noteMin: finalNoteMin,
+          noteMax: finalNoteMax,
+          classification: finalClassification,
+          gender: range.gender || (localStorage.getItem('laclave_voice_gender') as 'masculino' | 'femenino' | null) || 'femenino'
+        };
+      }
     }
 
     localStorage.setItem(VOCAL_RANGE_SAVED_KEY, JSON.stringify(savedRange));
@@ -171,10 +180,12 @@ export function recordVocalRangeEvaluation(
     const savedHistory = localStorage.getItem(VOCAL_RANGE_HISTORY_KEY);
     const history: VocalRangeHistoryEntry[] = savedHistory ? JSON.parse(savedHistory) : [];
 
-    let minHz = range.minHz || noteNameToHz(range.noteMin);
-    let maxHz = range.maxHz || noteNameToHz(range.noteMax);
-    if (minHz <= 0) minHz = 98;
-    if (maxHz <= 0) maxHz = 523;
+    let rawMinHz = range.minHz || noteNameToHz(range.noteMin);
+    let rawMaxHz = range.maxHz || noteNameToHz(range.noteMax);
+    if (rawMinHz <= 0) rawMinHz = 98;
+    if (rawMaxHz <= 0) rawMaxHz = 523;
+    const minHz = Math.min(rawMinHz, rawMaxHz);
+    const maxHz = Math.max(rawMinHz, rawMaxHz);
 
     const oct = parseFloat((Math.log2(maxHz / minHz)).toFixed(1)) || 2.0;
     const testNum = history.length + 1;

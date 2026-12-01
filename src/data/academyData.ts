@@ -215,6 +215,7 @@ export const INITIAL_USER_STATS: UserStats = {
   lastLifeLostAt: null,
   lifePurchaseCount: 0,
   hasUsedCourtesySong: false,
+  streakFreezes: 0,
   level: 1,
   levelTitle: 'Vocalista Principiante',
   xp: 0,

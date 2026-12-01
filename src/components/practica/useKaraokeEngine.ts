@@ -77,6 +77,12 @@ export function useKaraokeEngine({
 
   const vocalRemover = useVocalRemover();
   const scoring = useKaraokeScoring();
+  const vocalRemoverRef = useRef(vocalRemover);
+  const scoringRef = useRef(scoring);
+  const onUpdateQuestProgressRef = useRef(onUpdateQuestProgress);
+  useEffect(() => { vocalRemoverRef.current = vocalRemover; }, [vocalRemover]);
+  useEffect(() => { scoringRef.current = scoring; }, [scoring]);
+  useEffect(() => { onUpdateQuestProgressRef.current = onUpdateQuestProgress; }, [onUpdateQuestProgress]);
 
   const {
     frequency,
@@ -243,6 +249,11 @@ export function useKaraokeEngine({
     emitStreakEligibleAction();
     emitQuestEvent('KARAOKE_COMPLETED', 1);
 
+    try {
+      const prevKaraokeCount = parseInt(localStorage.getItem('laclave_karaoke_completed_count') || '0', 10) || 0;
+      localStorage.setItem('laclave_karaoke_completed_count', String(prevKaraokeCount + 1));
+    } catch {}
+
     if (selectedTrack) {
       saveKaraokeScore({
         videoId: activeVideoId,
@@ -253,8 +264,6 @@ export function useKaraokeEngine({
         date: Date.now()
       }).catch((err: unknown) => console.error('Error guardando en historial:', err));
     }
-
-    emitStreakEligibleAction();
   }, [
     useYtFallback,
     vocalRemover,
@@ -268,13 +277,19 @@ export function useKaraokeEngine({
     stopPitchDetection
   ]);
 
+  const handleSongCompletedRef = useRef(handleSongCompleted);
+  useEffect(() => {
+    handleSongCompletedRef.current = handleSongCompleted;
+  }, [handleSongCompleted]);
+
   // ─── Bucle de Tiempo a 60 FPS con requestAnimationFrame ───
   const updatePlaybackTime = useCallback(() => {
     let t = 0;
+    const activeRemover = vocalRemoverRef.current;
     if (isPlaybackMode && audioPlaybackRef.current) {
       t = audioPlaybackRef.current.currentTime || 0;
-    } else if (!useYtFallback && vocalRemover.isReady) {
-      t = vocalRemover.getCurrentTime() || 0;
+    } else if (!useYtFallback && activeRemover.isReady) {
+      t = activeRemover.getCurrentTime() || 0;
     } else if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
       t = playerRef.current.getCurrentTime() || 0;
     }
@@ -283,16 +298,16 @@ export function useKaraokeEngine({
       setCurrentTime(t);
     }
 
-    const trackDur = !useYtFallback ? vocalRemover.duration : duration;
+    const trackDur = !useYtFallback ? activeRemover.duration : duration;
     if (isPlaying && !hasCompletedRef.current && trackDur > 5 && t >= trackDur - 0.25) {
-      handleSongCompleted();
+      handleSongCompletedRef.current();
       return;
     }
 
     if (isPlaying) {
       rafRef.current = requestAnimationFrame(updatePlaybackTime);
     }
-  }, [isPlaying, isPlaybackMode, useYtFallback, vocalRemover, duration, handleSongCompleted]);
+  }, [isPlaying, isPlaybackMode, useYtFallback, duration]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -312,35 +327,27 @@ export function useKaraokeEngine({
     const interval = setInterval(() => {
       practiceSecondsAccumRef.current += 1;
       if (practiceSecondsAccumRef.current >= 60) {
-        if (onUpdateQuestProgress) onUpdateQuestProgress(60);
+        onUpdateQuestProgressRef.current?.(60);
         practiceSecondsAccumRef.current = 0;
       }
     }, 1000);
     return () => {
       clearInterval(interval);
       if (practiceSecondsAccumRef.current > 0) {
-        if (onUpdateQuestProgress) onUpdateQuestProgress(practiceSecondsAccumRef.current);
+        onUpdateQuestProgressRef.current?.(practiceSecondsAccumRef.current);
         practiceSecondsAccumRef.current = 0;
       }
     };
-  }, [isPlaying, onUpdateQuestProgress]);
+  }, [isPlaying]);
 
   useEffect(() => {
     if (!useYtFallback && vocalRemover.isReady) {
       setIsPlaying(vocalRemover.isPlaying);
       if (vocalRemover.isPlaying) {
         setAutoplayBlocked(false);
-      } else if (!hasCompletedRef.current && !isFinished) {
-        vocalRemover.play().then((started) => {
-          if (started) {
-            setIsPlaying(true);
-            requestWakeLock();
-            setAutoplayBlocked(false);
-          }
-        }).catch(() => {});
       }
     }
-  }, [useYtFallback, vocalRemover.isReady, vocalRemover.isPlaying, isFinished]);
+  }, [useYtFallback, vocalRemover.isReady, vocalRemover.isPlaying]);
 
   useEffect(() => {
     if (!useYtFallback && vocalRemover.duration > 0) {

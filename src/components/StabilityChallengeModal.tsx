@@ -45,7 +45,8 @@ export const StabilityChallengeModal: React.FC<StabilityChallengeModalProps> = (
     finalScore,
     xpMultiplier,
     earnedXp,
-    stabilityPercent
+    stabilityPercent,
+    micError
   } = useStabilityEngine({
     isOpen,
     isEmbeddedView,
@@ -89,6 +90,13 @@ export const StabilityChallengeModal: React.FC<StabilityChallengeModalProps> = (
           </p>
         </div>
       </div>
+
+      {/* ─── Mic Error Alert ─── */}
+      {micError && (
+        <div className="px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-semibold">
+          {micError}
+        </div>
+      )}
 
       {/* ─── PHASE: SETUP ─── */}
       {phase === 'setup' && (

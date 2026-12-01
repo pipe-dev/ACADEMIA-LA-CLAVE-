@@ -62,7 +62,7 @@ export const triggerBackgroundConfettiBurst = () => {
 };
 
 /**
- * Hook to manage 3,400-piece settling confetti wall canvas and wind-sweeping physics.
+ * Hook to manage optimized settling confetti wall canvas and wind-sweeping physics.
  */
 export const useBalloonConfetti = (
   confettiCanvasRef: RefObject<HTMLCanvasElement | null>,
@@ -83,8 +83,9 @@ export const useBalloonConfetti = (
     const height = (canvas.height = window.innerHeight);
 
     const pieces: ConfettiPiece[] = [];
+    const PIECE_COUNT = 220;
 
-    for (let i = 0; i < 3400; i++) {
+    for (let i = 0; i < PIECE_COUNT; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = Math.random() * 28 + 6;
       const floorWeight = Math.sqrt(Math.random());

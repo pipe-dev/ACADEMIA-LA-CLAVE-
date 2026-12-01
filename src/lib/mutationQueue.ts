@@ -1,37 +1,25 @@
 // S.H.I.E.L.D. Pillar 15: Asynchronous Sequential Write Queue (FIFO)
 
-type QueueTask = () => Promise<void>;
+type QueueTask<T = void> = () => Promise<T>;
 
 class MutationQueue {
-  private queue: QueueTask[] = [];
-  private isProcessing = false;
+  private chain: Promise<unknown> = Promise.resolve();
   private minIntervalMs = 50;
 
-  public enqueue(task: QueueTask): void {
-    this.queue.push(task);
-    if (!this.isProcessing) {
-      this.processQueue();
-    }
-  }
-
-  private async processQueue(): Promise<void> {
-    if (this.queue.length === 0) {
-      this.isProcessing = false;
-      return;
-    }
-
-    this.isProcessing = true;
-    const currentTask = this.queue.shift();
-
-    if (currentTask) {
+  public enqueue<T = void>(task: QueueTask<T>): Promise<T> {
+    const nextPromise = this.chain.then(async () => {
       try {
-        await currentTask();
-      } catch (err) {
-        console.error('[MUTATION QUEUE ERROR]', err);
+        return await task();
+      } finally {
+        if (this.minIntervalMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, this.minIntervalMs));
+        }
       }
-    }
+    });
 
-    setTimeout(() => this.processQueue(), this.minIntervalMs);
+    // Preserva la continuidad secuencial FIFO incluso si una tarea falla
+    this.chain = nextPromise.catch(() => {});
+    return nextPromise;
   }
 }
 

@@ -4,16 +4,16 @@ import { verifyAdminRequest, getCorsHeaders } from '@/lib/adminAuth';
 import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
 import { sanitizeString, sanitizeEmail, sanitizeAccessKey } from '@/lib/securityService';
 
-export async function OPTIONS() {
+export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
     status: 204,
-    headers: getCorsHeaders(),
+    headers: getCorsHeaders(request),
   });
 }
 
 export async function GET(request: NextRequest) {
   if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders() });
+    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
   }
 
   try {
@@ -60,18 +60,18 @@ export async function GET(request: NextRequest) {
         expired: expiredCount,
         blocked: blockedCount,
       },
-    }, { headers: getCorsHeaders() });
+    }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || 'Error al listar usuarios.' },
-      { status: 500, headers: getCorsHeaders() }
+      { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }
 
 export async function POST(request: NextRequest) {
   if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders() });
+    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
   }
 
   try {
@@ -82,17 +82,17 @@ export async function POST(request: NextRequest) {
     const cleanEmail = sanitizeEmail(email);
 
     if (!cleanName) {
-      return NextResponse.json({ error: 'El nombre es requerido.' }, { status: 400, headers: getCorsHeaders() });
+      return NextResponse.json({ error: 'El nombre es requerido.' }, { status: 400, headers: getCorsHeaders(request) });
     }
     if (!cleanEmail) {
-      return NextResponse.json({ error: 'El correo electronico es invalido o requerido.' }, { status: 400, headers: getCorsHeaders() });
+      return NextResponse.json({ error: 'El correo electronico es invalido o requerido.' }, { status: 400, headers: getCorsHeaders(request) });
     }
 
     const existing = await userDb.getUserByEmail(cleanEmail);
     if (existing) {
       return NextResponse.json(
         { error: 'Ya existe un alumno registrado con este correo electronico.' },
-        { status: 409, headers: getCorsHeaders() }
+        { status: 409, headers: getCorsHeaders(request) }
       );
     }
 
@@ -121,11 +121,11 @@ export async function POST(request: NextRequest) {
         effectiveStatus: computed.status,
         daysRemaining: computed.daysRemaining,
       },
-    }, { headers: getCorsHeaders() });
+    }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || 'Error al crear alumno.' },
-      { status: 500, headers: getCorsHeaders() }
+      { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }

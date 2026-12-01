@@ -65,6 +65,17 @@ export const Unit3DuelArena: React.FC<Unit3DuelArenaProps> = ({
   const nextRivalCutTimeRef = useRef<number>(0);
   const lastAdvantageRef = useRef<number>(0);
   const lastP2PSendRef = useRef<number>(0);
+  const lastRenderedTimeRef = useRef<number>(MATCH_DURATION_SEC);
+  const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (overlayTimerRef.current) {
+        clearTimeout(overlayTimerRef.current);
+        overlayTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const setPhaseBoth = (p: 'ready' | 'playing' | 'finished') => {
     phaseRef.current = p;
@@ -198,7 +209,11 @@ export const Unit3DuelArena: React.FC<Unit3DuelArenaProps> = ({
 
       if (phaseRef.current === 'playing') {
         timeLeftRef.current = Math.max(0, timeLeftRef.current - dt);
-        setTimeLeft(Number(timeLeftRef.current.toFixed(1)));
+        const displaySecond = Math.ceil(timeLeftRef.current);
+        if (displaySecond !== lastRenderedTimeRef.current) {
+          lastRenderedTimeRef.current = displaySecond;
+          setTimeLeft(displaySecond);
+        }
 
         // Fin del tiempo
         if (timeLeftRef.current <= 0) {
@@ -208,13 +223,15 @@ export const Unit3DuelArena: React.FC<Unit3DuelArenaProps> = ({
           if (mode === 'local' && localTurnRef.current === 1) {
             p1LocalCutsRef.current = playerCutsRef.current;
             setP1LocalCuts(playerCutsRef.current);
-            setTimeout(() => {
+            if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
+            overlayTimerRef.current = setTimeout(() => {
               setShowLocalTransitionOverlay(true);
             }, 800);
             return;
           }
 
-          setTimeout(() => {
+          if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = setTimeout(() => {
             setShowMatchOverOverlay(true);
           }, 800);
           return;

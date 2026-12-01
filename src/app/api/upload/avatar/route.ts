@@ -1,84 +1,75 @@
 import { NextRequest, NextResponse } from 'next/server';
-import https from 'https';
-import querystring from 'querystring';
-import { checkRateLimit, getClientIp } from '@/lib/securityService';
-import { getCorsHeaders } from '@/lib/adminAuth';
+import { getAuthUser } from '@/lib/authSession';
+import { verifyAdminRequest } from '@/lib/adminAuth';
+import { getD1EnvVar } from '@/lib/d1Binding';
+import { checkRateLimitDistributed, getClientIp } from '@/lib/securityService';
 import { detectImageMagicBytes, scanImageBufferForMaliciousPayload } from '@/utils/imageSecurity';
 
-const IMGBB_API_KEY = process.env.IMGBB_API_KEY || process.env.NEXT_PUBLIC_IMGBB_API_KEY || 'e1077d3962d4c031903fd7feca4452a3';
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const MAX_BASE64_CHARS = Math.ceil((MAX_AVATAR_BYTES * 4) / 3) + 512;
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: getCorsHeaders(),
-  });
+  return new NextResponse(null, { status: 204 });
 }
 
-function uploadToImgBBViaHttps(apiKey: string, base64Data: string, safeName: string): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const postData = querystring.stringify({
-      key: apiKey.trim(),
-      image: base64Data,
-      name: safeName,
-    });
+async function uploadToImgBB(apiKey: string, base64Data: string, safeName: string): Promise<any> {
+  const form = new URLSearchParams();
+  form.set('key', apiKey.trim());
+  form.set('image', base64Data);
+  form.set('name', safeName);
 
-    const req = https.request(
-      'https://api.imgbb.com/1/upload',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Content-Length': Buffer.byteLength(postData),
-        },
-      },
-      (res) => {
-        let raw = '';
-        res.on('data', (chunk) => {
-          raw += chunk;
-        });
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(raw);
-            resolve(parsed);
-          } catch (err) {
-            reject(new Error('Respuesta inválida del servidor de imágenes.'));
-          }
-        });
-      }
-    );
-
-    req.on('error', (err) => {
-      reject(err);
-    });
-
-    req.setTimeout(15000, () => {
-      req.destroy();
-      reject(new Error('Tiempo de espera agotado al conectar con el servidor de imágenes.'));
-    });
-
-    req.write(postData);
-    req.end();
+  const res = await fetch('https://api.imgbb.com/1/upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(15000),
   });
+
+  if (!res.ok) {
+    throw new Error(`ImgBB respondió con estado ${res.status}`);
+  }
+  return res.json();
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const clientIp = getClientIp(request.headers);
-    const rateLimit = checkRateLimit(`upload_avatar_${clientIp}`, 20, 60000);
-    if (!rateLimit.allowed) {
+    const authUser = await getAuthUser(request);
+    const isAdmin = verifyAdminRequest(request);
+    if (!authUser && !isAdmin) {
       return NextResponse.json(
-        { error: 'Demasiadas solicitudes de subida. Intenta nuevamente en un momento.' },
-        { status: 429, headers: getCorsHeaders() }
+        { error: 'No autenticado. Inicia sesión para subir tu foto de perfil.' },
+        { status: 401 }
       );
     }
 
-    if (!IMGBB_API_KEY || !IMGBB_API_KEY.trim()) {
+    const clientIp = getClientIp(request.headers);
+    const rateKey = authUser ? `upload_avatar_${authUser.id}` : `upload_avatar_ip_${clientIp}`;
+    const rateLimit = await checkRateLimitDistributed(rateKey, 20, 60000);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiadas solicitudes de subida. Intenta nuevamente en un momento.' },
+        { status: 429 }
+      );
+    }
+
+    const imgbbKey = (getD1EnvVar('IMGBB_API_KEY') || process.env.IMGBB_API_KEY || '').trim();
+    if (!imgbbKey) {
       return NextResponse.json(
         {
           success: false,
-          error: 'El servicio de alojamiento de imágenes no está disponible temporalmente.',
+          error: 'El servicio de alojamiento de imágenes no está configurado en el servidor.',
         },
-        { status: 400, headers: getCorsHeaders() }
+        { status: 503 }
+      );
+    }
+
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > 8 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: 'La solicitud excede el límite máximo permitido.' },
+        { status: 413 }
       );
     }
 
@@ -91,7 +82,13 @@ export async function POST(request: NextRequest) {
       if (!file) {
         return NextResponse.json(
           { error: 'No se seleccionó ninguna imagen.' },
-          { status: 400, headers: getCorsHeaders() }
+          { status: 400 }
+        );
+      }
+      if (typeof file.size === 'number' && file.size > MAX_AVATAR_BYTES) {
+        return NextResponse.json(
+          { error: 'La imagen excede el límite máximo permitido de 5 MB.' },
+          { status: 413 }
         );
       }
       const arrayBuf = await file.arrayBuffer();
@@ -99,21 +96,27 @@ export async function POST(request: NextRequest) {
     } else {
       const body = await request.json().catch(() => ({}));
       const base64Image = body.image;
-      if (!base64Image) {
+      if (!base64Image || typeof base64Image !== 'string') {
         return NextResponse.json(
           { error: 'No se enviaron datos de imagen válidos.' },
-          { status: 400, headers: getCorsHeaders() }
+          { status: 400 }
         );
       }
-      const cleanBase64 = String(base64Image).replace(/^data:image\/[a-z]+;base64,/, '');
+      const cleanBase64 = base64Image.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+      if (cleanBase64.length > MAX_BASE64_CHARS) {
+        return NextResponse.json(
+          { error: 'La imagen excede el límite máximo permitido de 5 MB.' },
+          { status: 413 }
+        );
+      }
       imageBuffer = Buffer.from(cleanBase64, 'base64');
     }
 
     // 1. Validar límite estricto de tamaño (máx 5MB)
-    if (imageBuffer.length > 5 * 1024 * 1024) {
+    if (imageBuffer.length === 0 || imageBuffer.length > MAX_AVATAR_BYTES) {
       return NextResponse.json(
         { error: 'La imagen excede el límite máximo permitido de 5 MB.' },
-        { status: 400, headers: getCorsHeaders() }
+        { status: 413 }
       );
     }
 
@@ -122,7 +125,7 @@ export async function POST(request: NextRequest) {
     if (!magic.valid || !magic.format) {
       return NextResponse.json(
         { error: magic.error || 'El archivo seleccionado no es una imagen válida.' },
-        { status: 400, headers: getCorsHeaders() }
+        { status: 400 }
       );
     }
 
@@ -131,7 +134,7 @@ export async function POST(request: NextRequest) {
     if (!securityCheck.safe) {
       return NextResponse.json(
         { error: securityCheck.reason || 'El archivo contiene metadatos no permitidos.' },
-        { status: 400, headers: getCorsHeaders() }
+        { status: 400 }
       );
     }
 
@@ -140,7 +143,7 @@ export async function POST(request: NextRequest) {
     const base64Payload = imageBuffer.toString('base64');
 
     // 5. Transmitir a ImgBB
-    const imgbbResult = await uploadToImgBBViaHttps(IMGBB_API_KEY, base64Payload, safeName);
+    const imgbbResult = await uploadToImgBB(imgbbKey, base64Payload, safeName);
 
     if (!imgbbResult.success || !imgbbResult.data?.url) {
       return NextResponse.json(
@@ -148,23 +151,20 @@ export async function POST(request: NextRequest) {
           success: false,
           error: 'No se pudo guardar la foto de perfil. Intenta nuevamente.',
         },
-        { status: 502, headers: getCorsHeaders() }
+        { status: 502 }
       );
     }
 
-    return NextResponse.json(
-      {
-        success: true,
-        url: imgbbResult.data.url,
-        displayUrl: imgbbResult.data.display_url,
-        thumbUrl: imgbbResult.data.thumb?.url || imgbbResult.data.url,
-      },
-      { headers: getCorsHeaders() }
-    );
-  } catch (err: any) {
+    return NextResponse.json({
+      success: true,
+      url: imgbbResult.data.url,
+      displayUrl: imgbbResult.data.display_url,
+      thumbUrl: imgbbResult.data.thumb?.url || imgbbResult.data.url,
+    });
+  } catch {
     return NextResponse.json(
       { error: 'Error al procesar la imagen de perfil.' },
-      { status: 500, headers: getCorsHeaders() }
+      { status: 500 }
     );
   }
 }

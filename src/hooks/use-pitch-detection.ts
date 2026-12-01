@@ -603,7 +603,9 @@ export const usePitchDetection = () => {
     animationFrameId.current = requestAnimationFrame((ts) => updatePitchRef.current(ts));
   }, []);
 
-  updatePitchRef.current = updatePitch;
+  useEffect(() => {
+    updatePitchRef.current = updatePitch;
+  }, [updatePitch]);
   
   useEffect(() => {
     if (isDetecting) {

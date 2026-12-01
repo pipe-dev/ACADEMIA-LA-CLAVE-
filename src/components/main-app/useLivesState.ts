@@ -1,4 +1,4 @@
-import { useEffect, Dispatch, SetStateAction } from 'react';
+import { useEffect, useRef, Dispatch, SetStateAction } from 'react';
 import { UserStats } from '../../types';
 import { audioService } from '../../utils/audioService';
 import {
@@ -9,6 +9,12 @@ import {
   applyLifePurchase,
   MAX_LIVES,
 } from '../../utils/livesEngine';
+import {
+  STREAK_FREEZE_PRICE,
+  MAX_STREAK_FREEZES,
+  getStoredStreakFreezes,
+  setStoredStreakFreezes,
+} from '../../utils/streakPrompt';
 import { ToastItem } from '../ToastNotification';
 
 interface UseLivesStateParams {
@@ -22,27 +28,31 @@ export function useLivesState({
   setUserStats,
   addToast,
 }: UseLivesStateParams) {
+  const statsRef = useRef<UserStats>(userStats);
+  useEffect(() => {
+    statsRef.current = userStats;
+  }, [userStats]);
+
   // Passive life recharge: targeted timeout + tab visibility listener (0% idle CPU)
   useEffect(() => {
     if ((userStats.lives ?? MAX_LIVES) >= MAX_LIVES) return;
 
     const checkAndRecharge = () => {
-      setUserStats((prev) => {
-        if ((prev.lives ?? MAX_LIVES) >= MAX_LIVES) return prev;
-        const recharged = calculatePassiveRecharge(prev);
-        if ((recharged.lives ?? 0) > (prev.lives ?? 0)) {
-          setTimeout(() => {
-            audioService.playHeartGainedSound();
-            addToast({
-              type: 'heart',
-              title: '¡Vida regenerada!',
-              description: `Recuperaste 1 vida de forma pasiva (${recharged.lives}/${MAX_LIVES})`,
-            });
-          }, 0);
-          return recharged;
-        }
-        return prev;
-      });
+      const current = statsRef.current;
+      if ((current.lives ?? MAX_LIVES) >= MAX_LIVES) return;
+      const recharged = calculatePassiveRecharge(current);
+      if ((recharged.lives ?? 0) > (current.lives ?? 0)) {
+        statsRef.current = recharged;
+        setUserStats((prev) =>
+          (prev.lives ?? MAX_LIVES) >= MAX_LIVES ? prev : calculatePassiveRecharge(prev)
+        );
+        audioService.playHeartGainedSound();
+        addToast({
+          type: 'heart',
+          title: '¡Vida regenerada!',
+          description: `Recuperaste 1 vida de forma pasiva (${recharged.lives}/${MAX_LIVES})`,
+        });
+      }
     };
 
     checkAndRecharge();
@@ -62,76 +72,123 @@ export function useLivesState({
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [userStats.lives, userStats.lastLifeLostAt, setUserStats, addToast]);
+  }, [userStats, setUserStats, addToast]);
 
   const handleLoseLife = (_source: 'academia' | 'tuner' | 'karaoke') => {
-    let livesRemaining = -1;
-    setUserStats((prev) => {
-      if ((prev.lives ?? MAX_LIVES) <= 0) return prev;
-      const updated = applyLifeDeduction(prev);
-      livesRemaining = updated.lives;
-      return updated;
-    });
+    const current = statsRef.current;
+    if ((current.lives ?? MAX_LIVES) <= 0) return;
 
-    if (livesRemaining >= 0) {
-      audioService.playHeartLostSound();
-      addToast({
-        type: 'warning',
-        title: 'Perdiste 1 vida',
-        description: livesRemaining > 0
-          ? `Te quedan ${livesRemaining} de ${MAX_LIVES} vidas`
-          : '¡Te has quedado sin vidas! Entrena o recarga en la tienda para continuar',
-      });
-    }
+    const expected = applyLifeDeduction(current);
+    statsRef.current = expected;
+    setUserStats((prev) =>
+      (prev.lives ?? MAX_LIVES) <= 0 ? prev : applyLifeDeduction(prev)
+    );
+
+    audioService.playHeartLostSound();
+    addToast({
+      type: 'warning',
+      title: 'Perdiste 1 vida',
+      description: expected.lives > 0
+        ? `Te quedan ${expected.lives} de ${MAX_LIVES} vidas`
+        : '¡Te has quedado sin vidas! Entrena o recarga en la tienda para continuar',
+    });
   };
 
   const handleGainLife = (amount: number = 1) => {
-    let newLives = -1;
+    const current = statsRef.current;
+    if ((current.lives ?? MAX_LIVES) >= MAX_LIVES) return;
+
+    const expected = applyLifeAward(current, amount);
+    statsRef.current = expected;
     setUserStats((prev) => {
       const currentLives = prev.lives ?? MAX_LIVES;
       if (currentLives >= MAX_LIVES) return prev;
-      const updated = applyLifeAward(prev, amount);
-      newLives = updated.lives;
-      return updated;
+      return applyLifeAward(prev, amount);
     });
 
-    if (newLives > 0) {
+    if (expected.lives > 0) {
       audioService.playHeartGainedSound();
       addToast({
         type: 'heart',
         title: '¡Vida recuperada!',
-        description: `Ahora tienes ${newLives} de ${MAX_LIVES} vidas`,
+        description: `Ahora tienes ${expected.lives} de ${MAX_LIVES} vidas`,
       });
     }
   };
 
   const handleBuyLife = () => {
-    let resultCost = 0;
-    let resultError = '';
-    setUserStats((prev) => {
-      const res = applyLifePurchase(prev);
-      if (!res.success) {
-        resultError = res.error || 'No se pudo comprar la vida';
-        return prev;
-      }
-      resultCost = res.cost;
-      return res.updatedStats;
-    });
-
-    if (resultError) {
+    const res = applyLifePurchase(statsRef.current);
+    if (!res.success) {
       addToast({
         type: 'warning',
         title: 'Compra no completada',
-        description: resultError,
+        description: res.error || 'No se pudo comprar la vida',
       });
-    } else if (resultCost > 0) {
-      audioService.playHeartGainedSound();
-      addToast({
-        type: 'heart',
-        title: '¡Vida adquirida!',
-        description: `Has recuperado 1 vida por ${resultCost} XP`,
-      });
+      return;
     }
+
+    statsRef.current = res.updatedStats;
+    setUserStats((prev) => {
+      const nextRes = applyLifePurchase(prev);
+      return nextRes.success ? nextRes.updatedStats : prev;
+    });
+
+    audioService.playHeartGainedSound();
+    addToast({
+      type: 'heart',
+      title: '¡Vida adquirida!',
+      description: `Has recuperado 1 vida por ${res.cost} XP`,
+    });
+  };
+
+  const handleBuyStreakFreeze = () => {
+    const currentFreezes = Math.min(
+      MAX_STREAK_FREEZES,
+      Math.max(userStats.streakFreezes ?? 0, getStoredStreakFreezes())
+    );
+    if (currentFreezes >= MAX_STREAK_FREEZES) {
+      addToast({
+        type: 'warning',
+        title: 'Límite alcanzado',
+        description: `Ya tienes el máximo de ${MAX_STREAK_FREEZES} protectores de racha activos`,
+      });
+      return;
+    }
+
+    if ((userStats.xp || 0) < STREAK_FREEZE_PRICE) {
+      addToast({
+        type: 'warning',
+        title: 'XP insuficiente',
+        description: `Necesitas ${STREAK_FREEZE_PRICE} XP para adquirir un Protector de Racha`,
+      });
+      return;
+    }
+
+    const nextFreezes = currentFreezes + 1;
+    setStoredStreakFreezes(nextFreezes);
+
+    setUserStats((prev) => {
+      const prevFreezes = Math.min(MAX_STREAK_FREEZES, prev.streakFreezes ?? currentFreezes);
+      if (prevFreezes >= MAX_STREAK_FREEZES || (prev.xp || 0) < STREAK_FREEZE_PRICE) {
+        return prev;
+      }
+      const updatedStats: UserStats = {
+        ...prev,
+        xp: prev.xp - STREAK_FREEZE_PRICE,
+        streakFreezes: Math.min(MAX_STREAK_FREEZES, prevFreezes + 1),
+      };
+      try {
+        localStorage.setItem('laclave_user_stats_v6', JSON.stringify(updatedStats));
+      } catch {}
+      return updatedStats;
+    });
+
+    audioService.playXpGainSound();
+    addToast({
+      type: 'xp',
+      title: '¡Protector de Racha activado!',
+      description: `Tu racha quedará protegida si faltas un día (${nextFreezes}/${MAX_STREAK_FREEZES} activos)`,
+    });
   };
 
   const handleUseCourtesySong = () => {
@@ -145,6 +202,7 @@ export function useLivesState({
     handleLoseLife,
     handleGainLife,
     handleBuyLife,
+    handleBuyStreakFreeze,
     handleUseCourtesySong,
   };
 }

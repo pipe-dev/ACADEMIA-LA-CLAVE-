@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { audioService } from '../../utils/audioService';
+import { calculateCentsOff } from '../../utils/pitchUtils';
 import { NoteInfo } from '../../utils/voicePlaybackService';
 import { checkAndExpandVocalRange } from '../../utils/vocalRangeHelper';
 
@@ -39,11 +40,14 @@ export function usePitchChallengeEngine({
     : null;
 
   // Refs for real-time microphone callback
-  const activeTargetNoteRef = useRef<NoteInfo>(activeTargetNote);
+  const activeTargetNoteRef = useRef<NoteInfo | undefined>(activeTargetNote);
   const toleranceCentsRef = useRef<number>(toleranceCents);
   const notesRef = useRef<NoteInfo[]>(notes);
   const challengeIndexRef = useRef<number>(challengeIndex);
   const onSuccessRef = useRef<() => void>(onSuccess);
+  const isMountedRef = useRef<boolean>(true);
+  const micStartTokenRef = useRef<number>(0);
+  const victoryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => { activeTargetNoteRef.current = activeTargetNote; }, [activeTargetNote]);
   useEffect(() => { toleranceCentsRef.current = toleranceCents; }, [toleranceCents]);
@@ -53,18 +57,20 @@ export function usePitchChallengeEngine({
 
   // Real-time microphone listening loop
   const startMic = async () => {
+    const token = ++micStartTokenRef.current;
     const success = await audioService.startMicrophone((pitchHz, vol) => {
+      if (!isMountedRef.current) return;
       const nowTime = Date.now();
       if (nowTime - lastStateUpdateRef.current < 35) return;
       lastStateUpdateRef.current = nowTime;
 
       setVolume(vol);
       const currTarget = activeTargetNoteRef.current;
-      if (!currTarget) return;
+      if (!currTarget || !Number.isFinite(currTarget.frequency) || currTarget.frequency <= 0) return;
 
-      if (pitchHz > 50 && pitchHz < 1000) {
+      if (pitchHz > 50 && pitchHz <= 1250) {
         setDetectedPitch(Math.round(pitchHz));
-        const cents = 1200 * Math.log2(pitchHz / currTarget.frequency);
+        const cents = calculateCentsOff(pitchHz, currTarget.frequency, true);
         const isMatched = Math.abs(cents) <= toleranceCentsRef.current;
         setIsPitchMatched(isMatched);
 
@@ -99,14 +105,15 @@ export function usePitchChallengeEngine({
               audioService.playSuccessBellSound();
               audioService.stopMicrophone();
               setIsTuningActive(false);
-              setTimeout(() => {
+              if (victoryTimerRef.current) clearTimeout(victoryTimerRef.current);
+              victoryTimerRef.current = setTimeout(() => {
                 onSuccessRef.current();
               }, 450);
             }
           }
         } else {
           inTuneSinceRef.current = null;
-          if (pitchHz < currTarget.frequency) {
+          if (cents < 0) {
             setTuningStatusMsg('Muy grueso ↑ Sube el tono');
           } else {
             setTuningStatusMsg('Muy delgado ↓ Baja el tono');
@@ -120,6 +127,11 @@ export function usePitchChallengeEngine({
       }
     });
 
+    if (!isMountedRef.current || micStartTokenRef.current !== token) {
+      if (success) audioService.stopMicrophone();
+      return;
+    }
+
     if (success) {
       setIsTuningActive(true);
     }
@@ -128,6 +140,7 @@ export function usePitchChallengeEngine({
   const toggleTuning = () => {
     audioService.playClickSound();
     if (isTuningActive) {
+      micStartTokenRef.current++;
       audioService.stopMicrophone();
       setIsTuningActive(false);
       setDetectedPitch(null);
@@ -140,8 +153,17 @@ export function usePitchChallengeEngine({
 
   // Auto-start microphone on mount and stop on unmount
   useEffect(() => {
-    startMic();
+    isMountedRef.current = true;
+    if (notesRef.current.length > 0) {
+      startMic();
+    }
     return () => {
+      isMountedRef.current = false;
+      micStartTokenRef.current++;
+      if (victoryTimerRef.current) {
+        clearTimeout(victoryTimerRef.current);
+        victoryTimerRef.current = null;
+      }
       audioService.stopMicrophone();
     };
   }, []);

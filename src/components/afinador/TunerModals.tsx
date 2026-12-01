@@ -202,7 +202,7 @@ export const TunerModals: React.FC<TunerModalsProps> = ({
           <div className="w-full max-w-md aspect-square">
             <video
               ref={videoRef}
-              src="/Duck Win.mp4"
+              src="/duck-win.mp4"
               autoPlay
               muted={false}
               loop

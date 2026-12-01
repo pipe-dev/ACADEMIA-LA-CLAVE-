@@ -14,7 +14,9 @@ export const ProgresoDailyGoalCard: React.FC<ProgresoDailyGoalCardProps> = ({
   onSelectGoal,
   zenMode = false,
 }) => {
-  const goalPercentage = Math.min(100, Math.round((currentPracticeMinutes / dailyGoalMinutes) * 100));
+  const goalPercentage = dailyGoalMinutes > 0
+    ? Math.min(100, Math.round((currentPracticeMinutes / dailyGoalMinutes) * 100))
+    : 0;
   const isGoalReached = goalPercentage >= 100;
 
   // SVG Circular Ring Math

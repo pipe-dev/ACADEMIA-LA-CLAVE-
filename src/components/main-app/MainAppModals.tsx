@@ -67,6 +67,7 @@ interface MainAppModalsProps {
   onGainLife: (amount?: number) => void;
   onLoseLife: (source: 'academia' | 'tuner' | 'karaoke') => void;
   onBuyLife: () => void;
+  onBuyStreakFreeze: () => void;
   onUpdateStats: (updated: Partial<UserStats>) => void;
   onZenOverlayFinished: () => void;
   onFinishSplash: () => void;
@@ -126,6 +127,7 @@ export const MainAppModals: React.FC<MainAppModalsProps> = ({
   onGainLife,
   onLoseLife,
   onBuyLife,
+  onBuyStreakFreeze,
   onUpdateStats,
   onZenOverlayFinished,
   onFinishSplash,
@@ -260,6 +262,7 @@ export const MainAppModals: React.FC<MainAppModalsProps> = ({
           userStats={userStats}
           onClose={onCloseStore}
           onBuyLives={onBuyLife}
+          onBuyStreakFreeze={onBuyStreakFreeze}
           onOpenRecoveryExam={() => {
             onCloseStore();
             onOpenRecoveryExam();

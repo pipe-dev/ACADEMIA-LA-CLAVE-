@@ -33,7 +33,7 @@ export const SettingsOfflineCard: React.FC<SettingsOfflineCardProps> = ({
             <HardDrive className="w-4 h-4 shrink-0" />
           </div>
           <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-[#d3e4fe]">
-            Modo Offline Completo (Guardado en Caché Local)
+            Progreso Offline y Sincronización Local
           </span>
         </div>
         <span
@@ -44,12 +44,12 @@ export const SettingsOfflineCard: React.FC<SettingsOfflineCardProps> = ({
           }`}
         >
           {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-          {isOnline ? 'En Línea (Caché Listo)' : 'Modo Offline (Caché)'}
+          {isOnline ? 'En Línea (Sincronizado)' : 'Sin Conexión (Cola Local)'}
         </span>
       </div>
 
       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-        Todas las lecciones, afinador, sintetizadores Web Audio y datos de voz se guardan en caché localmente para continuar practicando sin conexión.
+        Tus datos de lecciones, escalas, notas y cola de progreso offline se guardan localmente para sincronizarse al recuperar la conexión.
       </p>
 
       <div className="grid grid-cols-2 gap-2 pt-1">

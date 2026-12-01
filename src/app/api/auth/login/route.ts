@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { signJwt, getJwtSecret } from '@/lib/jwt';
 import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
-import { checkRateLimit, getClientIp, sanitizeEmail, timingSafeEqualString } from '@/lib/securityService';
+import { checkRateLimitDistributed, getClientIp, sanitizeEmail, timingSafeEqualString } from '@/lib/securityService';
 
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request.headers);
-    const rateLimit = checkRateLimit(`login_${clientIp}`, 15, 60000);
+    const rateLimit = await checkRateLimitDistributed(`login_${clientIp}`, 15, 60000);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: 'Demasiados intentos de acceso. Espera 1 minuto antes de reintentar.' },
@@ -14,10 +14,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { username, key } = await request.json();
+    const body = await request.json().catch(() => null);
+    const rawUsername = body?.username;
+    const rawKey = body?.key;
 
-    const cleanUsername = sanitizeEmail(username);
-    const cleanKey = (key || '').trim();
+    if (typeof rawUsername !== 'string' || typeof rawKey !== 'string') {
+      return NextResponse.json(
+        { error: 'Usuario y clave de acceso requeridos.' },
+        { status: 400 }
+      );
+    }
+
+    const cleanUsername = sanitizeEmail(rawUsername);
+    const cleanKey = rawKey.trim();
 
     if (!cleanUsername || !cleanKey) {
       return NextResponse.json(
@@ -31,22 +40,29 @@ export async function POST(request: NextRequest) {
 
     // If not found by email, check by name
     if (!user) {
-      user = await userDb.getUserByName(cleanUsername);
+      user = await userDb.getUserByName(rawUsername.trim());
     }
 
-    // If not found by email or name, check if key is the master group key or matched
-    if (!user && (cleanUsername.toLowerCase() === 'grupoiglesia' || cleanKey.toLowerCase() === 'grupoiglesia')) {
-      user = await userDb.getUserByKey('grupoiglesia');
-    }
+    const inputKeyNormalized = cleanKey.toUpperCase();
 
     if (!user) {
+      timingSafeEqualString('DUMMY_PLACEHOLDER_KEY', inputKeyNormalized);
       return NextResponse.json(
         { error: 'Usuario no encontrado o credenciales incorrectas.', code: 'INVALID_CREDENTIALS' },
         { status: 401 }
       );
     }
 
-    // 2. Prioritize checking blocked and expired status
+    // 2. Verify access key BEFORE checking account status to prevent unauthenticated account enumeration
+    const userKeyNormalized = (user.access_key || '').trim().toUpperCase();
+    if (!timingSafeEqualString(userKeyNormalized, inputKeyNormalized)) {
+      return NextResponse.json(
+        { error: 'Usuario no encontrado o credenciales incorrectas.', code: 'INVALID_CREDENTIALS' },
+        { status: 401 }
+      );
+    }
+
+    // 3. Check blocked and expired status only after authenticating credentials
     const statusInfo = computeUserEffectiveStatus(user);
 
     if (statusInfo.isBlocked) {
@@ -74,16 +90,6 @@ export async function POST(request: NextRequest) {
           expiresAt: user.expires_at,
         },
         { status: 403 }
-      );
-    }
-
-    const userKeyNormalized = (user.access_key || '').trim().toUpperCase();
-    const inputKeyNormalized = cleanKey.trim().toUpperCase();
-
-    if (!timingSafeEqualString(userKeyNormalized, inputKeyNormalized)) {
-      return NextResponse.json(
-        { error: 'Clave de acceso incorrecta para este usuario.', code: 'INVALID_CREDENTIALS' },
-        { status: 401 }
       );
     }
 

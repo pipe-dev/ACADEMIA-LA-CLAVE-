@@ -41,6 +41,15 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
     }
   }, [isOpen, isEmbeddedView]);
 
+  useEffect(() => {
+    return () => {
+      if (cancelScaleRef.current) {
+        cancelScaleRef.current();
+        cancelScaleRef.current = null;
+      }
+    };
+  }, []);
+
   if (!isOpen && !isEmbeddedView) return null;
 
   const handlePlayScaleSequence = (scaleItem: typeof activeScale) => {

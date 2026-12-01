@@ -5,6 +5,27 @@ const listeners = new Set<StreakListener>();
 
 export const STREAK_CLAIMED_KEY = 'laclave_streak_claimed_date';
 export const LEGACY_STREAK_KEY = 'laclave_last_streak_date';
+export const STREAK_FREEZES_KEY = 'laclave_streak_freezes';
+export const STREAK_FREEZE_PRICE = 100;
+export const MAX_STREAK_FREEZES = 2;
+
+export function getStoredStreakFreezes(): number {
+  try {
+    if (typeof window === 'undefined') return 0;
+    const raw = parseInt(localStorage.getItem(STREAK_FREEZES_KEY) || '0', 10);
+    return Number.isFinite(raw) ? Math.min(MAX_STREAK_FREEZES, Math.max(0, raw)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setStoredStreakFreezes(count: number): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const clamped = Math.min(MAX_STREAK_FREEZES, Math.max(0, Math.round(count)));
+    localStorage.setItem(STREAK_FREEZES_KEY, String(clamped));
+  } catch {}
+}
 
 // Fecha local YYYY-MM-DD del dispositivo (se reinicia estrictamente a las 12:00 a.m. local, no UTC)
 export function getLocalCalendarDate(): string {
@@ -39,8 +60,12 @@ export function isStreakLitToday(): boolean {
   }
 }
 
-// Función atómica para reclamar racha diaria con validación estricta de continuidad
-export function claimDailyStreakAtomic(currentStreak: number): { updated: boolean; newStreak: number } {
+// Función atómica para reclamar racha diaria con validación estricta de continuidad y soporte de Protector de Racha
+export function claimDailyStreakAtomic(currentStreak: number): {
+  updated: boolean;
+  newStreak: number;
+  freezeUsed?: boolean;
+} {
   const today = getLocalCalendarDate();
   const lastClaimed = typeof window !== 'undefined'
     ? (localStorage.getItem(STREAK_CLAIMED_KEY) || localStorage.getItem(LEGACY_STREAK_KEY))
@@ -58,10 +83,18 @@ export function claimDailyStreakAtomic(currentStreak: number): { updated: boolea
   } catch {}
 
   const yesterday = getYesterdayCalendarDate();
-  // Si reclamó ayer, suma +1. Si es primera vez o perdió la continuidad de días, arranca en 1.
-  const newStreak = lastClaimed === yesterday ? currentStreak + 1 : 1;
+  // Si reclamó ayer, suma +1. Si perdió continuidad pero tiene Protector de Racha activo, consume 1 y preserva racha.
+  if (lastClaimed === yesterday) {
+    return { updated: true, newStreak: currentStreak + 1 };
+  }
 
-  return { updated: true, newStreak };
+  const freezes = getStoredStreakFreezes();
+  if (lastClaimed && currentStreak > 0 && freezes > 0) {
+    setStoredStreakFreezes(freezes - 1);
+    return { updated: true, newStreak: currentStreak + 1, freezeUsed: true };
+  }
+
+  return { updated: true, newStreak: 1 };
 }
 
 // Notifica que una acción significativa terminó (lección, juego, karaoke...)

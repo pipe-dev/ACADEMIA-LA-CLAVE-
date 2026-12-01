@@ -118,6 +118,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   // Bandera de precarga básica del splash (hasta el tope de seguridad de 3 s)
   const preloadDoneRef = useRef(false);
   const preloadTimedOutRef = useRef(false);
+  const progressRef = useRef(0);
+  const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current) {
+        clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [tip] = useState(() => {
     try {
@@ -188,23 +199,22 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   useEffect(() => {
     if (phase !== 'normal_loading') return;
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          if (!preloadDoneRef.current && !preloadTimedOutRef.current) {
-            // Aprovecha el tiempo del splash esperando la precarga básica...
-            return 100;
-          }
-          clearInterval(timer);
-          setPhase('completed');
-          setIsFullyDownloaded(true);
-          setLoadingText(`¡Todo listo! Bienvenido a AfinApp, ${userNameRef.current}.`);
-          setTimeout(() => onFinishRef.current(), 250);
-          return 100;
+      if (progressRef.current >= 100) {
+        if (!preloadDoneRef.current && !preloadTimedOutRef.current) {
+          return;
         }
-        const next = Math.min(100, prev + 3);
-        setLoadingText(getStatusText(next, userNameRef.current));
-        return next;
-      });
+        clearInterval(timer);
+        setPhase('completed');
+        setIsFullyDownloaded(true);
+        setLoadingText(`¡Todo listo! Bienvenido a AfinApp, ${userNameRef.current}.`);
+        if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = setTimeout(() => onFinishRef.current(), 250);
+        return;
+      }
+      const next = Math.min(100, progressRef.current + 3);
+      progressRef.current = next;
+      setProgress(next);
+      setLoadingText(getStatusText(next, userNameRef.current));
     }, 33);
     return () => clearInterval(timer);
   }, [phase]);
@@ -213,17 +223,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   useEffect(() => {
     if (phase !== 'loading_to_85') return;
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 85) {
-          clearInterval(timer);
-          setPhase('name_input');
-          setLoadingText('Personalización de perfil...');
-          return 85;
-        }
-        const next = Math.min(85, prev + 3);
-        setLoadingText(getStatusText(next, userNameRef.current));
-        return next;
-      });
+      if (progressRef.current >= 85) {
+        clearInterval(timer);
+        setPhase('name_input');
+        setLoadingText('Personalización de perfil...');
+        return;
+      }
+      const next = Math.min(85, progressRef.current + 3);
+      progressRef.current = next;
+      setProgress(next);
+      setLoadingText(getStatusText(next, userNameRef.current));
     }, 33);
     return () => clearInterval(timer);
   }, [phase]);
@@ -232,17 +241,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   useEffect(() => {
     if (phase !== 'tip_after_name') return;
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 99) {
-          clearInterval(timer);
-          setPhase('avatar_input');
-          setLoadingText('Elige tu foto de perfil...');
-          return 99;
-        }
-        const next = Math.min(99, prev + 2);
-        setLoadingText(getStatusText(next, userNameRef.current));
-        return next;
-      });
+      if (progressRef.current >= 99) {
+        clearInterval(timer);
+        setPhase('avatar_input');
+        setLoadingText('Elige tu foto de perfil...');
+        return;
+      }
+      const next = Math.min(99, progressRef.current + 2);
+      progressRef.current = next;
+      setProgress(next);
+      setLoadingText(getStatusText(next, userNameRef.current));
     }, 33);
     return () => clearInterval(timer);
   }, [phase]);

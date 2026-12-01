@@ -39,6 +39,15 @@ interface StepConfig {
 
 const TOTAL_STEPS = 7;
 
+function shuffleFisherYates<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 interface PitchChallenge {
   difficulty: ChallengeDifficulty;
   level: number;
@@ -158,33 +167,33 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
     return generateUserNotePool(userStats.vocalRangeData, gender);
   }, [userStats.vocalRangeData, gender]);
 
+  const [randomSeedData] = useState(() => {
+    const shuffledQuestions = shuffleFisherYates(VOCAL_THEORY_QUESTIONS);
+    const rhythmLevels = shuffleFisherYates([7, 8, 9, 10, 11, 12]);
+    return {
+      question1: shuffledQuestions[0] || VOCAL_THEORY_QUESTIONS[0],
+      question2: shuffledQuestions[1] || VOCAL_THEORY_QUESTIONS[1],
+      question3: shuffledQuestions[2] || VOCAL_THEORY_QUESTIONS[2],
+      rhythm1: getFacilRhythmChallenge(rhythmLevels[0] || 7),
+      rhythm2: getFacilRhythmChallenge(rhythmLevels[1] || 10),
+    };
+  });
+
   // Content for this exam session: 2 pitch (niveles 4 y 6), 3 questions, 2 rhythm
   const examContent = useMemo(() => {
-    // 3 Random theory questions without duplicates
-    const shuffledQuestions = [...VOCAL_THEORY_QUESTIONS].sort(() => 0.5 - Math.random());
-    const q1 = shuffledQuestions[0] || VOCAL_THEORY_QUESTIONS[0];
-    const q2 = shuffledQuestions[1] || VOCAL_THEORY_QUESTIONS[1];
-    const q3 = shuffledQuestions[2] || VOCAL_THEORY_QUESTIONS[2];
-
-    // Pitch moments: Paso 1 (Nivel 4 Estrellita) y Paso 5 (Nivel 6 Mary Had A Lamb)
     const p1 = getFacilPitchLevel(4, userNotePool);
     const p2 = getFacilPitchLevel(6, userNotePool);
-
-    // Rhythm moments: Paso 3 (Rhythm 1) y Paso 7 (Rhythm 2)
-    const rhythmLevels = [7, 8, 9, 10, 11, 12].sort(() => 0.5 - Math.random());
-    const r1 = getFacilRhythmChallenge(rhythmLevels[0] || 7);
-    const r2 = getFacilRhythmChallenge(rhythmLevels[1] || 10);
 
     return {
       pitch1: p1,
       pitch2: p2,
-      question1: q1,
-      question2: q2,
-      question3: q3,
-      rhythm1: r1,
-      rhythm2: r2
+      question1: randomSeedData.question1,
+      question2: randomSeedData.question2,
+      question3: randomSeedData.question3,
+      rhythm1: randomSeedData.rhythm1,
+      rhythm2: randomSeedData.rhythm2,
     };
-  }, [userNotePool]);
+  }, [randomSeedData, userNotePool]);
 
   const currentStep = stepsPlan[currentStepIndex];
 
@@ -464,7 +473,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
                 ¡Has recuperado 1 vida!
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
-                Superaste los niveles 4, 5 y 6 del Modo Fácil, las preguntas teóricas y el examen rítmico. Tu corazón ha sido restaurado sin costo de XP.
+                Superaste los niveles 4 y 6 del Modo Fácil, 3 preguntas teóricas y 2 retos rítmicos. Tu corazón ha sido restaurado sin costo de XP.
               </p>
             </div>
 

@@ -195,7 +195,6 @@ const AcademiaViewComponent: React.FC<AcademiaViewProps> = ({
         clearTimeout(clearTimer);
         cancelAnimationFrame(scrollAnimFrameId);
         cancelAnimationFrame(fillAnimFrameId);
-        onClearRef.current?.();
       };
     } else {
       setAnimatingUnitId(null);

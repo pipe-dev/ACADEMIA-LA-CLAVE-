@@ -11,6 +11,9 @@ import {
   subscribeStreakEligibleAction,
   STREAK_CLAIMED_KEY,
   LEGACY_STREAK_KEY,
+  MAX_STREAK_FREEZES,
+  getStoredStreakFreezes,
+  setStoredStreakFreezes,
 } from '../../utils/streakPrompt';
 import { isTourActive, isTourPendingOrActive } from '../../utils/tour';
 import { recordDayPracticeMinutes } from '../../utils/calendarWeekHelper';
@@ -18,6 +21,8 @@ import { recordDailyXpGain, recordDailyXpSnapshot } from '../../utils/xpEvolutio
 import {
   loadDailyQuestsState,
   saveDailyQuestsState,
+  parseDailyQuestsState,
+  generateDailyQuests,
   processQuestProgress,
   subscribeQuestEvent,
   emitQuestEvent,
@@ -73,8 +78,14 @@ export function useGlobalGameState({
         const parsed = JSON.parse(savedV6);
         const recharged = calculatePassiveRecharge(parsed);
         const isToday = recharged.lastPracticeDate === today;
+        const resolvedFreezes = Math.min(
+          MAX_STREAK_FREEZES,
+          Math.max(recharged.streakFreezes ?? 0, getStoredStreakFreezes())
+        );
+        setStoredStreakFreezes(resolvedFreezes);
         const normalized: UserStats = {
           ...recharged,
+          streakFreezes: resolvedFreezes,
           todayPracticeMinutes: isToday ? (recharged.todayPracticeMinutes || 0) : 0,
           lastPracticeDate: today,
           dailyGoalMinutes: recharged.dailyGoalMinutes || 15,
@@ -112,6 +123,16 @@ export function useGlobalGameState({
   const [dailyQuestsState, setDailyQuestsState] = useState<DailyQuestsState>(() => {
     return loadDailyQuestsState();
   });
+
+  const userStatsRef = useRef<UserStats>(userStats);
+  useEffect(() => {
+    userStatsRef.current = userStats;
+  }, [userStats]);
+
+  const dailyQuestsStateRef = useRef<DailyQuestsState>(dailyQuestsState);
+  useEffect(() => {
+    dailyQuestsStateRef.current = dailyQuestsState;
+  }, [dailyQuestsState]);
 
   const quests = dailyQuestsState.quests;
   const bonusChestClaimed = dailyQuestsState.bonusChestClaimed;
@@ -185,28 +206,27 @@ export function useGlobalGameState({
   // Subscribe to Global Quest Events (Afinador, Academia, Karaoke, Biometría)
   useEffect(() => {
     return subscribeQuestEvent((type, amount) => {
-      setDailyQuestsState((prev) => {
-        const { updatedQuests, newlyCompleted } = processQuestProgress(prev.quests, type, amount);
+      const currentQuestsState = dailyQuestsStateRef.current;
+      const { updatedQuests, newlyCompleted } = processQuestProgress(currentQuestsState.quests, type, amount);
+      const nextState: DailyQuestsState = {
+        ...currentQuestsState,
+        quests: updatedQuests,
+      };
+      dailyQuestsStateRef.current = nextState;
+      saveDailyQuestsState(nextState);
+      setDailyQuestsState(nextState);
 
-        if (newlyCompleted.length > 0) {
-          audioService.playBadgeUnlockedSound();
-          newlyCompleted.forEach((q) => {
-            addToast({
-              type: 'quest',
-              title: '¡Misión Diaria Completada!',
-              description: `"${q.title}" (Reclama +${q.xpReward} XP)`,
-              xpReward: q.xpReward,
-            });
+      if (newlyCompleted.length > 0) {
+        audioService.playBadgeUnlockedSound();
+        newlyCompleted.forEach((q) => {
+          addToast({
+            type: 'quest',
+            title: '¡Misión Diaria Completada!',
+            description: `"${q.title}" (Reclama +${q.xpReward} XP)`,
+            xpReward: q.xpReward,
           });
-        }
-
-        const nextState: DailyQuestsState = {
-          ...prev,
-          quests: updatedQuests,
-        };
-        saveDailyQuestsState(nextState);
-        return nextState;
-      });
+        });
+      }
     });
   }, [addToast]);
 
@@ -272,6 +292,7 @@ export function useGlobalGameState({
     setUserStats((prev) => ({
       ...prev,
       streak: newStreak,
+      streakFreezes: getStoredStreakFreezes(),
     }));
   };
 
@@ -280,6 +301,7 @@ export function useGlobalGameState({
     handleLoseLife,
     handleGainLife,
     handleBuyLife,
+    handleBuyStreakFreeze,
     handleUseCourtesySong,
   } = useLivesState({
     userStats,
@@ -290,6 +312,7 @@ export function useGlobalGameState({
   // Compose Units Progression Engine
   const {
     units,
+    hydrateUnits,
     unlockedUnitAnimationId,
     setUnlockedUnitAnimationId,
     justUnlockedNodeId,
@@ -299,6 +322,7 @@ export function useGlobalGameState({
     handleContinueToUnit3,
     handleContinueToUnit4,
   } = useUnitProgression({
+    userStatsRef,
     setUserStats,
     addToast,
     isOnline,
@@ -356,34 +380,49 @@ export function useGlobalGameState({
     emitQuestEvent('PRACTICE_MINUTES', minsToAdd);
   };
 
+  const grantXpPure = useCallback(
+    (xpAmount: number) => {
+      const current = userStatsRef.current;
+      const predictedXP = current.xp + xpAmount;
+      const predictedLvl = calculateLevelFromXP(predictedXP);
+      recordDailyXpGain(xpAmount, predictedXP);
+
+      if (predictedLvl.level > current.level) {
+        addToast({
+          type: 'level',
+          title: `¡NIVEL ALCANZADO!`,
+          description: `¡Subiste al Nivel ${predictedLvl.level}: ${predictedLvl.levelTitle}!`,
+          levelNumber: predictedLvl.level,
+        });
+      }
+
+      const applyXp = (prev: UserStats): UserStats => {
+        const newXP = prev.xp + xpAmount;
+        const lvl = calculateLevelFromXP(newXP);
+        const updated: UserStats = {
+          ...prev,
+          xp: newXP,
+          level: lvl.level,
+          maxXP: lvl.maxXP,
+          levelTitle: lvl.levelTitle,
+        };
+        return {
+          ...updated,
+          badges: evaluateBadges(updated),
+        };
+      };
+
+      userStatsRef.current = applyXp(current);
+      setUserStats(applyXp);
+    },
+    [addToast]
+  );
+
   const handleClaimReward = (questId: string) => {
     const quest = dailyQuestsState.quests.find((q) => q.id === questId);
     if (!quest || quest.claimed || !quest.completed) return;
 
-    setUserStats((prev) => {
-      const newXP = prev.xp + quest.xpReward;
-      recordDailyXpGain(quest.xpReward, newXP);
-      const lvl = calculateLevelFromXP(newXP);
-      if (lvl.level > prev.level) {
-        addToast({
-          type: 'level',
-          title: `¡NIVEL ALCANZADO!`,
-          description: `¡Subiste al Nivel ${lvl.level}: ${lvl.levelTitle}!`,
-          levelNumber: lvl.level,
-        });
-      }
-      const updated: UserStats = {
-        ...prev,
-        xp: newXP,
-        level: lvl.level,
-        maxXP: lvl.maxXP,
-        levelTitle: lvl.levelTitle,
-      };
-      return {
-        ...updated,
-        badges: evaluateBadges(updated),
-      };
-    });
+    grantXpPure(quest.xpReward);
 
     audioService.playClickSound();
     audioService.playXpGainSound();
@@ -394,14 +433,15 @@ export function useGlobalGameState({
       xpReward: quest.xpReward,
     });
 
-    setDailyQuestsState((prev) => {
-      const updated: DailyQuestsState = {
-        ...prev,
-        quests: prev.quests.map((q) => (q.id === questId ? { ...q, claimed: true } : q)),
-      };
-      saveDailyQuestsState(updated);
-      return updated;
-    });
+    const nextQuestsState: DailyQuestsState = {
+      ...dailyQuestsStateRef.current,
+      quests: dailyQuestsStateRef.current.quests.map((q) =>
+        q.id === questId ? { ...q, claimed: true } : q
+      ),
+    };
+    dailyQuestsStateRef.current = nextQuestsState;
+    saveDailyQuestsState(nextQuestsState);
+    setDailyQuestsState(nextQuestsState);
   };
 
   const handleClaimBonusChest = () => {
@@ -410,30 +450,7 @@ export function useGlobalGameState({
     if (!allCompleted) return;
 
     const reward = dailyQuestsState.bonusChestReward || BONUS_CHEST_REWARD;
-    setUserStats((prev) => {
-      const newXP = prev.xp + reward;
-      recordDailyXpGain(reward, newXP);
-      const lvl = calculateLevelFromXP(newXP);
-      if (lvl.level > prev.level) {
-        addToast({
-          type: 'level',
-          title: `¡NIVEL ALCANZADO!`,
-          description: `¡Subiste al Nivel ${lvl.level}: ${lvl.levelTitle}!`,
-          levelNumber: lvl.level,
-        });
-      }
-      const updated: UserStats = {
-        ...prev,
-        xp: newXP,
-        level: lvl.level,
-        maxXP: lvl.maxXP,
-        levelTitle: lvl.levelTitle,
-      };
-      return {
-        ...updated,
-        badges: evaluateBadges(updated),
-      };
-    });
+    grantXpPure(reward);
 
     audioService.play3StarFanfare();
     addToast({
@@ -443,35 +460,39 @@ export function useGlobalGameState({
       xpReward: reward,
     });
 
-    setDailyQuestsState((prev) => {
-      const updated: DailyQuestsState = {
-        ...prev,
-        bonusChestClaimed: true,
-      };
-      saveDailyQuestsState(updated);
-      return updated;
-    });
+    const nextQuestsState: DailyQuestsState = {
+      ...dailyQuestsStateRef.current,
+      bonusChestClaimed: true,
+    };
+    dailyQuestsStateRef.current = nextQuestsState;
+    saveDailyQuestsState(nextQuestsState);
+    setDailyQuestsState(nextQuestsState);
   };
 
   const handleUpdateStats = useCallback((updated: Partial<UserStats>) => {
-    setUserStats((prev) => {
+    const current = userStatsRef.current;
+    if (typeof updated.xp === 'number') {
+      const diff = updated.xp - (current.xp || 0);
+      if (diff > 0) {
+        recordDailyXpGain(diff, updated.xp);
+      } else {
+        recordDailyXpSnapshot(updated.xp);
+      }
+      const lvl = calculateLevelFromXP(updated.xp);
+      if (lvl.level > current.level) {
+        addToast({
+          type: 'level',
+          title: `¡NIVEL ALCANZADO!`,
+          description: `¡Subiste al Nivel ${lvl.level}: ${lvl.levelTitle}!`,
+          levelNumber: lvl.level,
+        });
+      }
+    }
+
+    const applyStatsUpdate = (prev: UserStats): UserStats => {
       const merged: UserStats = { ...prev, ...updated };
       if (typeof updated.xp === 'number') {
-        const diff = updated.xp - (prev.xp || 0);
-        if (diff > 0) {
-          recordDailyXpGain(diff, updated.xp);
-        } else {
-          recordDailyXpSnapshot(updated.xp);
-        }
         const lvl = calculateLevelFromXP(updated.xp);
-        if (lvl.level > prev.level) {
-          addToast({
-            type: 'level',
-            title: `¡NIVEL ALCANZADO!`,
-            description: `¡Subiste al Nivel ${lvl.level}: ${lvl.levelTitle}!`,
-            levelNumber: lvl.level,
-          });
-        }
         merged.level = lvl.level;
         merged.levelTitle = lvl.levelTitle;
         merged.maxXP = lvl.maxXP;
@@ -480,8 +501,47 @@ export function useGlobalGameState({
         ...merged,
         badges: evaluateBadges(merged),
       };
-    });
+    };
+
+    userStatsRef.current = applyStatsUpdate(current);
+    setUserStats(applyStatsUpdate);
   }, [addToast]);
+
+  const hydrateDailyQuests = useCallback((rawSaved: string | null) => {
+    const parsed = parseDailyQuestsState(rawSaved);
+    const today = getTodayStr();
+    const nextState: DailyQuestsState = parsed || {
+      date: today,
+      quests: generateDailyQuests(today),
+      bonusChestClaimed: false,
+      bonusChestReward: BONUS_CHEST_REWARD,
+    };
+    saveDailyQuestsState(nextState);
+    setDailyQuestsState(nextState);
+  }, []);
+
+  const resetLocalAccountProgress = useCallback(
+    (accountName?: string) => {
+      const today = getTodayStr();
+      const freshStats: UserStats = {
+        ...INITIAL_USER_STATS,
+        ...(accountName ? { name: accountName } : {}),
+        todayPracticeMinutes: 0,
+        lastPracticeDate: today,
+        dailyGoalMinutes: 15,
+        streakFreezes: 0,
+      };
+      setStoredStreakFreezes(0);
+      setUserStats({
+        ...freshStats,
+        badges: evaluateBadges(freshStats),
+      });
+      hydrateUnits(null);
+      hydrateDailyQuests(null);
+      setSeenProgressCount(0);
+    },
+    [hydrateDailyQuests, hydrateUnits]
+  );
 
   return {
     userStats,
@@ -489,6 +549,9 @@ export function useGlobalGameState({
     handleUpdateStats,
     quests,
     units,
+    hydrateUnits,
+    hydrateDailyQuests,
+    resetLocalAccountProgress,
     toasts,
     addToast,
     removeToast,
@@ -513,6 +576,7 @@ export function useGlobalGameState({
     handleLoseLife,
     handleGainLife,
     handleBuyLife,
+    handleBuyStreakFreeze,
     handleUseCourtesySong,
   };
 }

@@ -1,6 +1,6 @@
 .card {
-  touch-action: none;
-  overscroll-behavior: none;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
   overflow: hidden;
   transition: height 450ms cubic-bezier(0.16, 1, 0.3, 1),
               margin-top 450ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -11,18 +11,17 @@
 }
 
 @media (max-width: 639px) {
-  /* Al entrar: tamaño generoso y centrado verticalmente */
+  /* Al entrar: tamaño generoso y centrado verticalmente cuando el viewport lo permite */
   .cardIdle {
-    height: min(515px, calc(100vh - 36px));
-    height: min(515px, calc(100dvh - 36px));
+    min-height: min(515px, calc(100dvh - 36px));
     margin-top: max(14px, calc((100vh - 515px) / 2));
     margin-top: max(14px, calc((100dvh - 515px) / 2));
     transform: scale(1);
   }
 
-  /* Al tocar email o contraseña: se encoge hacia arriba para convivir con el teclado virtual */
+  /* Al tocar email o contraseña: se adapta con altura mínima para convivir con el teclado virtual sin recortar el formulario */
   .cardFocused {
-    height: 370px;
+    min-height: 370px;
     margin-top: max(4px, env(safe-area-inset-top));
     transform: scale(1);
   }

@@ -1,6 +1,7 @@
-// offlineSync.ts - Servicio para Modo Offline Completo y Sincronización Automática
+// offlineSync.ts - Servicio para Progreso Offline y Sincronización Automática
 import { UserStats } from '../types';
 import { INITIAL_UNITS, QUICK_SCALES, SOLFEGE_NOTES, SONGS_DATABASE, INITIAL_QUESTS } from '../data/academyData';
+import { calculateLevelFromXP } from './levelHelper';
 
 export interface OfflineAction {
   id: string;
@@ -18,8 +19,8 @@ export interface SyncResult {
 
 const OFFLINE_QUEUE_KEY = 'laclave_offline_queue_v1';
 const OFFLINE_CONTENT_CACHE_KEY = 'laclave_offline_content_v1';
-const USER_STATS_KEY = 'laclave_user_stats_v1';
-const UNITS_DATA_KEY = 'laclave_units_data_v1';
+const USER_STATS_KEY = 'laclave_user_stats_v6';
+const UNITS_DATA_KEY = 'laclave_units_v8';
 
 // 1. Service Worker Registration
 export function registerServiceWorker() {
@@ -125,6 +126,10 @@ export function syncPendingOfflineProgress(currentStats: UserStats): { updatedSt
   let practiceMinutesAdded = 0;
 
   queue.forEach((action) => {
+    // Evita doble conteo cuando el progreso ya fue aplicado al estado local al completar sin red
+    if (action.payload?.appliedLocally) {
+      return;
+    }
     if (action.type === 'XP_EARNED') {
       totalXpAdded += action.payload.xp || 0;
     } else if (action.type === 'LESSON_COMPLETE') {
@@ -138,52 +143,48 @@ export function syncPendingOfflineProgress(currentStats: UserStats): { updatedSt
     }
   });
 
-  // Calculate new stats
-  const newXp = currentStats.xp + totalXpAdded;
-  const newStreak = Math.max(currentStats.streak, currentStats.streak + streakAdded);
+  // Calcular estadísticas conservando el XP acumulado total real (no relativo al nivel)
+  const newXp = (currentStats.xp || 0) + totalXpAdded;
+  const lvl = calculateLevelFromXP(newXp);
+  const newStreak = Math.max(currentStats.streak || 0, (currentStats.streak || 0) + streakAdded);
   const newLessons = (currentStats.lessonsCompleted || 0) + lessonsCompletedCount;
   const newPracticeMins = (currentStats.practiceMinutes || 0) + practiceMinutesAdded;
 
-  // Level up calculation if maxXP reached
-  let newLevel = currentStats.level;
-  let currentMaxXP = currentStats.maxXP;
-  let tempXp = newXp;
-
-  while (tempXp >= currentMaxXP) {
-    newLevel += 1;
-    tempXp -= currentMaxXP;
-    currentMaxXP = Math.round(currentMaxXP * 1.2);
-  }
-
   const updatedStats: UserStats = {
     ...currentStats,
-    xp: tempXp,
-    maxXP: currentMaxXP,
-    level: newLevel,
+    xp: newXp,
+    maxXP: lvl.maxXP,
+    level: lvl.level,
+    levelTitle: lvl.levelTitle,
     streak: newStreak,
     lessonsCompleted: newLessons,
     practiceMinutes: newPracticeMins
   };
 
-  // Save to localStorage
-  try {
-    localStorage.setItem(USER_STATS_KEY, JSON.stringify(updatedStats));
-  } catch (e) {
-    console.warn('Could not update user stats in storage:', e);
+  // Persistir estado actualizado en storage si hubo delta pendiente
+  if (totalXpAdded > 0 || streakAdded > 0 || lessonsCompletedCount > 0 || practiceMinutesAdded > 0) {
+    try {
+      localStorage.setItem(USER_STATS_KEY, JSON.stringify(updatedStats));
+    } catch (e) {
+      console.warn('Could not update user stats in storage:', e);
+    }
   }
 
   const syncResult: SyncResult = {
     syncedCount: queue.length,
     totalXpAdded,
     streakAdded,
-    message: `¡Sincronización Completa! Se guardaron ${queue.length} actividades offline (+${totalXpAdded} XP acumulados).`
+    message: totalXpAdded > 0
+      ? `¡Sincronización Completa! Se sincronizaron ${queue.length} actividades offline (+${totalXpAdded} XP).`
+      : `¡Sincronización Completa! Se respaldaron ${queue.length} actividades pendientes en la nube.`
   };
 
-  // Clear queue
+  // Clear queue and trigger immediate cloud push
   clearOfflineQueue();
 
   // Dispatch sync completion event
   window.dispatchEvent(new CustomEvent('laclave-sync-complete', { detail: syncResult }));
+  window.dispatchEvent(new CustomEvent('laclave_force_cloud_sync'));
 
   return { updatedStats, syncResult };
 }

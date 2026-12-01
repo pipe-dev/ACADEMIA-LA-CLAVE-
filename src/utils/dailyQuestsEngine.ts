@@ -30,7 +30,9 @@ export interface DailyQuestsState {
 }
 
 export const BONUS_CHEST_REWARD = 50;
-const STORAGE_KEY = 'laclave_daily_quests_v5';
+export const DAILY_QUESTS_STORAGE_KEY = 'laclave_daily_quests_v5';
+export const LEGACY_DAILY_QUESTS_STORAGE_KEY = 'laclave_daily_quests_state_v2';
+const STORAGE_KEY = DAILY_QUESTS_STORAGE_KEY;
 
 // ─── Catálogo Maestro de Misiones (13 Misiones Reales) ───
 // Slot 1: Afinación & Tono (Afinador)
@@ -192,16 +194,33 @@ export function generateDailyQuests(dateStr: string): DailyQuest[] {
   }));
 }
 
+export function parseDailyQuestsState(raw: string | null): DailyQuestsState | null {
+  if (!raw) return null;
+  const today = getTodayStr();
+  try {
+    const parsed: DailyQuestsState = JSON.parse(raw);
+    if (parsed && parsed.date === today && Array.isArray(parsed.quests) && parsed.quests.length === 3) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
 export function loadDailyQuestsState(): DailyQuestsState {
   const today = getTodayStr();
   try {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed: DailyQuestsState = JSON.parse(saved);
-        if (parsed.date === today && Array.isArray(parsed.quests) && parsed.quests.length === 3) {
-          return parsed;
-        }
+      const parsed = parseDailyQuestsState(saved);
+      if (parsed) return parsed;
+
+      // Migración única desde la clave heredada v2 si corresponde al día actual
+      const legacySaved = localStorage.getItem(LEGACY_DAILY_QUESTS_STORAGE_KEY);
+      const legacyParsed = parseDailyQuestsState(legacySaved);
+      if (legacyParsed) {
+        saveDailyQuestsState(legacyParsed);
+        localStorage.removeItem(LEGACY_DAILY_QUESTS_STORAGE_KEY);
+        return legacyParsed;
       }
     }
   } catch {}

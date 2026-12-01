@@ -1,10 +1,26 @@
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
 import { d1Db, SingerRow } from '@/lib/d1Client';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
 export async function POST(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
+    const rate = await checkRateLimitDistributed(`friends_ranking_${authUser.id}`, 40, 60000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
+    }
+
     const body = await req.json();
-    const codes: string[] = Array.isArray(body.codes) ? body.codes : [];
+    const rawCodes: unknown[] = Array.isArray(body.codes) ? body.codes : [];
+    const codes = rawCodes
+      .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      .map((c) => c.trim().toUpperCase().slice(0, 32))
+      .slice(0, 50);
 
     if (codes.length === 0) {
       return NextResponse.json({ friends: [] });
@@ -32,8 +48,7 @@ export async function POST(req: Request) {
     }));
 
     return NextResponse.json({ success: true, friends });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Error interno';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 });
   }
 }

@@ -5,13 +5,19 @@ const BASE_URL = 'http://localhost:9005';
 
 async function runChaos() {
   console.log('🚀 Starting Tier 2 E2E Chaos & Destruction Test for Afinador and 6 Tools...');
-  
+
+  const username = process.env.AFINAPP_TEST_USERNAME;
+  const key = process.env.AFINAPP_TEST_KEY;
+  if (!username || !key) {
+    throw new Error('Define AFINAPP_TEST_USERNAME y AFINAPP_TEST_KEY antes de ejecutar test-afinador-e2e-chaos.mjs');
+  }
+
   // 1. Get auth cookie
-  console.log('1. Authenticating as admin@laclave.com...');
+  console.log(`1. Authenticating as ${username}...`);
   const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin@laclave.com', key: 'admin123' })
+    body: JSON.stringify({ username, key })
   });
 
   if (!loginRes.ok) {
