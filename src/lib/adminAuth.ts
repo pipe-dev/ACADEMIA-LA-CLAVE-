@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { timingSafeEqualString } from './securityService';
-import { getD1EnvVar, isProductionRuntime } from './d1Binding';
+import { getD1EnvVar } from './d1Binding';
 
 export function getAdminSecret(): string {
   let secret = process.env.ADMIN_SECRET;
@@ -58,7 +58,7 @@ export function verifyAdminRequest(request: NextRequest): boolean {
   return false;
 }
 
-function isAllowedAdminOrigin(origin: string, request?: NextRequest | Request): boolean {
+function isAllowedCredentialedAdminOrigin(origin: string, request?: NextRequest | Request): boolean {
   try {
     if (request?.url) {
       const requestUrl = new URL(request.url);
@@ -76,11 +76,18 @@ function isAllowedAdminOrigin(origin: string, request?: NextRequest | Request): 
     return true;
   }
 
-  if (!isProductionRuntime() && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
+/**
+ * Decoupled local admin portals (e.g. iOS Documents by Readdle, Safari file://)
+ * execute fetches with Origin "null" or non-HTTP local app schemes without cookies.
+ */
+function isLocalAdminViewerOrigin(origin: string): boolean {
+  if (origin === 'null') {
     return true;
   }
-
-  return false;
+  return /^[a-z][a-z0-9+.-]*:/i.test(origin) && !/^https?:/i.test(origin);
 }
 
 export function getCorsHeaders(request?: NextRequest | Request): Record<string, string> {
@@ -91,9 +98,11 @@ export function getCorsHeaders(request?: NextRequest | Request): Record<string, 
     Vary: 'Origin',
   };
 
-  if (requestOrigin && isAllowedAdminOrigin(requestOrigin, request)) {
+  if (requestOrigin && isAllowedCredentialedAdminOrigin(requestOrigin, request)) {
     headers['Access-Control-Allow-Origin'] = requestOrigin;
     headers['Access-Control-Allow-Credentials'] = 'true';
+  } else if (requestOrigin && isLocalAdminViewerOrigin(requestOrigin)) {
+    headers['Access-Control-Allow-Origin'] = '*';
   }
 
   return headers;
