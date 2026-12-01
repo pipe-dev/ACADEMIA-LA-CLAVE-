@@ -55,7 +55,6 @@ admin.html
 # temporary logs and scratch
 *.log
 dev.log
-tunnel.js
 .git-rewrite/
 scratch/
 test_svg.png
@@ -63,3 +62,6 @@ test_svg.png
 .wrangler/
 cloudflared.exe
 .*.log
+
+# marketing assets
+publicidad/

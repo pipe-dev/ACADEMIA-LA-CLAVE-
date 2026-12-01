@@ -427,7 +427,10 @@ export const Unit4DuelArena: React.FC<Unit4DuelArenaProps> = ({
   return (
     <div
       ref={containerRef}
-      onClick={handleScreenTap}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest('button')) return;
+        handleScreenTap();
+      }}
       className="fixed inset-0 z-[120] select-none touch-none bg-[#102034] text-white overflow-hidden"
     >
       <canvas ref={canvasRef} className="w-full h-full block" />

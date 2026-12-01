@@ -59,28 +59,43 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
     };
   }, [isCached]);
 
-  // Auto-trigger sync when transitioning to online
-  useEffect(() => {
-    if (isOnline && pendingQueueCount > 0) {
-      handleForceSync();
-    }
-  }, [isOnline]);
-
-  const handleForceSync = () => {
+  const handleForceSync = React.useCallback(() => {
     setIsSyncing(true);
     setTimeout(() => {
       const { updatedStats, syncResult } = syncPendingOfflineProgress(userStats);
       if (syncResult) {
-        onUpdateStats(updatedStats);
+        const statsChanged =
+          syncResult.totalXpAdded > 0 ||
+          syncResult.streakAdded > 0 ||
+          updatedStats.lessonsCompleted !== userStats.lessonsCompleted ||
+          updatedStats.practiceMinutes !== userStats.practiceMinutes;
+        if (statsChanged) {
+          onUpdateStats(updatedStats);
+        }
         setSyncToast(syncResult);
         setTimeout(() => setSyncToast(null), 5000);
       }
       setIsSyncing(false);
     }, 600);
-  };
+  }, [onUpdateStats, userStats]);
+
+  // Auto-trigger sync when transitioning to online
+  useEffect(() => {
+    if (isOnline && pendingQueueCount > 0) {
+      handleForceSync();
+    }
+  }, [handleForceSync, isOnline, pendingQueueCount]);
+
+  const hasVisibleBanner = Boolean(syncToast || !isOnline || (isOnline && pendingQueueCount > 0));
+  if (!hasVisibleBanner) return null;
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 pt-2">
+    <div
+      style={{
+        paddingTop: 'calc(4.5rem + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)))',
+      }}
+      className="w-full max-w-md mx-auto px-4"
+    >
       {/* Toast 1: Sync Success Notification */}
       {syncToast && (
         <div className="bg-emerald-600 text-white p-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-3 animate-slideDown mb-2 border border-emerald-400/30">

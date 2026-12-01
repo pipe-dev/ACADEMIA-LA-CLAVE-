@@ -59,6 +59,10 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
   // Nombre limpio (título sin "(cover)" etc. + artista real) por tarjeta yt_
   const ytCleanNamesRef = useRef<Map<string, { title: string; artist: string }>>(new Map());
   const loadingTrackIdRef = useRef<string | null>(null);
+  const trackLoadTokenRef = useRef<number>(0);
+  const trackAbortRef = useRef<AbortController | null>(null);
+  const searchReqIdRef = useRef<number>(0);
+  const pendingCourtesyRef = useRef<boolean>(false);
 
   const [timeToNextLife, setTimeToNextLife] = useState<{ remainingMs: number; formatted: string }>(() =>
     getTimeToNextLife(userStats)
@@ -107,9 +111,15 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
   const lastFirstTipRef = useRef<number>(-1);
   const lastShownTipRef = useRef<number>(-1);
 
-  // Cita motivacional aleatoria fija por pista
+  // Cita motivacional determinista por pista (evita impurezas en render React 19)
   const currentFallbackLyric = useMemo(() => {
-    return FALLBACK_LYRICS[Math.floor(Math.random() * FALLBACK_LYRICS.length)];
+    const id = selectedTrack?.id || 'default';
+    let hash = 0;
+    for (let i = 0; i < id.length; i++) {
+      hash = (hash << 5) - hash + id.charCodeAt(i);
+      hash |= 0;
+    }
+    return FALLBACK_LYRICS[Math.abs(hash) % FALLBACK_LYRICS.length];
   }, [selectedTrack?.id]);
 
   // Scroll to top al seleccionar canción
@@ -228,9 +238,11 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       .trim();
   }, []);
 
-  // Búsqueda en iTunes (Debounced)
+  // Búsqueda en iTunes (Debounced + cancelación de carreras)
   useEffect(() => {
     const trimmed = searchQuery.trim();
+    const currentReqId = ++searchReqIdRef.current;
+
     if (!trimmed) {
       setSearchResults([]);
       setIsSearching(false);
@@ -240,9 +252,11 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
     }
 
     const timer = setTimeout(async () => {
+      if (searchReqIdRef.current !== currentReqId) return;
       setIsSearching(true);
       try {
         const mapped = await searchTracks(trimmed);
+        if (searchReqIdRef.current !== currentReqId) return;
 
         if (mapped.length > 0) {
           // Solo ESA canción: oficial + complemento; nada que sea otra
@@ -255,13 +269,19 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
           setSearchResults([]);
         }
       } catch (err) {
+        if (searchReqIdRef.current !== currentReqId) return;
         console.warn('Error en búsqueda de canciones:', err);
       } finally {
-        setIsSearching(false);
+        if (searchReqIdRef.current === currentReqId) {
+          setIsSearching(false);
+        }
       }
     }, 350);
 
-    return () => clearTimeout(timer);
+    return () => {
+      searchReqIdRef.current++;
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   // Complemento desde YouTube: cuando una búsqueda de canción específica
@@ -408,8 +428,9 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
   ]);
 
   // Arranca la reproducción con el videoId ya elegido (initAudio → detección con backingAnalyser → play único)
-  const startKaraokePlayback = async (videoId: string) => {
+  const startKaraokePlayback = async (videoId: string, loadToken?: number) => {
     try {
+      if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
       engine.setActiveVideoId(videoId);
       engine.setUseYtFallback(false);
 
@@ -421,17 +442,29 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
 
       // 1. Inicializar la pista y crear el grafo DSP (autoPlay = false para evitar doble llamada a audio.play)
       await engine.vocalRemover.initAudio(videoId, engine.vocalLevel, 1.0, false);
+      if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
       engine.vocalRemover.setMasterVolume(engine.volume);
 
       // 2. Iniciar detección de tono ANTES de play con el micrófono activado
       // para que la adquisición de hardware en iOS no interrumpa el audio que acaba de iniciar
       if (!engine.isPlaybackMode && !engine.isDetecting) {
         await engine.startPitchDetection().catch(() => {});
+        if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
       }
 
       // 3. Reproducción única y controlada (tras tener el stream de micrófono establecido)
       await engine.vocalRemover.ensureContextActive?.();
       const started = await engine.vocalRemover.play();
+      if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
+
+      // Consumir cortesía únicamente cuando la pista cargó y arrancó (o quedó lista en reproductor)
+      if (pendingCourtesyRef.current) {
+        pendingCourtesyRef.current = false;
+        if (onUseCourtesySong) {
+          onUseCourtesySong();
+        }
+      }
+
       if (started) {
         engine.setIsPlaying(true);
         engine.setAutoplayBlocked(false);
@@ -444,8 +477,10 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       // Erradicado fallback a YouTube para preservar 100% el motor DSP
       engine.setActiveVideoId(videoId || '1q3ND4XPzIg');
     } finally {
-      setIsLoadingTrack(false);
-      setLoadingStatusMsg('');
+      if (loadToken === undefined || trackLoadTokenRef.current === loadToken) {
+        setIsLoadingTrack(false);
+        setLoadingStatusMsg('');
+      }
     }
   };
 
@@ -454,6 +489,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
     setVideoOptions(null);
     const cacheKey = videoOptionsCacheKey;
     if (!video?.id || !cacheKey) return;
+    const loadToken = ++trackLoadTokenRef.current;
     // Pre-activación inmediata de micrófono en el gesto de selección
     engine.setIsMicEnabled(true);
     if (!engine.isPlaybackMode) {
@@ -470,7 +506,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
     }
     setIsLoadingTrack(true);
     setLoadingStatusMsg('Preparando pista y reproductor...');
-    await startKaraokePlayback(video.id);
+    await startKaraokePlayback(video.id, loadToken);
   };
 
   // Selección de canción y resolución
@@ -483,13 +519,16 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
         setShowNoLivesModal(true);
         return;
       }
+      // Marcar intención de cortesía; solo se consume si el reproductor arranca efectivamente
       setIsCourtesySongActive(true);
-      if (onUseCourtesySong) {
-        onUseCourtesySong();
-      }
+      pendingCourtesyRef.current = true;
     } else {
       setIsCourtesySongActive(false);
+      pendingCourtesyRef.current = false;
     }
+
+    const loadToken = ++trackLoadTokenRef.current;
+    loadingTrackIdRef.current = track.id;
 
     setIsLoadingTrack(true);
     setLoadingStatusMsg('Buscando pista de estudio...');
@@ -549,15 +588,22 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       }
     }
 
+    const controller = new AbortController();
+    trackAbortRef.current?.abort();
+    trackAbortRef.current = controller;
     try {
       const [lyricsRes, searchRes] = await Promise.all([
         fetchLyrics(songTitle, songArtist).catch(() => null),
         resolvedVideoId
           ? Promise.resolve(null)
-          : fetch(`/api/yt-search?q=${encodeURIComponent(queryKey)}`)
+          : fetch(`/api/yt-search?q=${encodeURIComponent(queryKey)}`, { signal: controller.signal })
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
       ]);
+
+      if (trackLoadTokenRef.current !== loadToken || loadingTrackIdRef.current !== track.id) {
+        return;
+      }
 
       if (lyricsRes) {
         setTrackLyrics(lyricsRes);
@@ -569,7 +615,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
 
       // Versión ya elegida y cacheada: reproducción directa
       if (resolvedVideoId) {
-        await startKaraokePlayback(resolvedVideoId);
+        await startKaraokePlayback(resolvedVideoId, loadToken);
         return;
       }
 
@@ -588,20 +634,22 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
           if (typeof window !== 'undefined') {
             localStorage.setItem(cacheKey, String(onlyOne.id));
           }
-          await startKaraokePlayback(String(onlyOne.id));
+          await startKaraokePlayback(String(onlyOne.id), loadToken);
           return;
         }
       }
 
       // Sin resultados en YouTube: pista de respaldo histórica
-      await startKaraokePlayback('1q3ND4XPzIg');
+      await startKaraokePlayback('1q3ND4XPzIg', loadToken);
     } catch (err) {
       console.warn('Error resolviendo audio oficial:', err);
       // Erradicado fallback a YouTube para preservar 100% el motor DSP
       engine.setActiveVideoId('1q3ND4XPzIg');
     } finally {
-      setIsLoadingTrack(false);
-      setLoadingStatusMsg('');
+      if (trackLoadTokenRef.current === loadToken) {
+        setIsLoadingTrack(false);
+        setLoadingStatusMsg('');
+      }
     }
   };
 
@@ -616,6 +664,14 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
 
   const handleConfirmExit = useCallback(() => {
     audioService.playClickSound();
+    trackLoadTokenRef.current++;
+    loadingTrackIdRef.current = null;
+    pendingCourtesyRef.current = false;
+    trackAbortRef.current?.abort();
+    trackAbortRef.current = null;
+    setVideoOptions(null);
+    setIsLoadingTrack(false);
+    setLoadingStatusMsg('');
     setShowExitConfirmModal(false);
     try {
       sessionStorage.removeItem('laclave_karaoke_active_track');

@@ -146,6 +146,7 @@ export function useStabilityEngine({
   const [xpMultiplier, setXpMultiplier] = useState<number>(1.0);
   const [earnedXp, setEarnedXp] = useState<number>(0);
   const [stabilityPercent, setStabilityPercent] = useState<number>(0);
+  const [micError, setMicError] = useState<string | null>(null);
 
   // Performance refs
   const animFrameRef = useRef<number | null>(null);
@@ -157,8 +158,18 @@ export function useStabilityEngine({
   const lastPointTimeRef = useRef<number>(0);
   const lastVibeRef = useRef<number>(0);
   const trailPointsRef = useRef<StabilityTrailPoint[]>([]);
+  const isMountedRef = useRef<boolean>(true);
+  const startSessionTokenRef = useRef<number>(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const cleanup = useCallback(() => {
+    startSessionTokenRef.current++;
     audioService.stopMicrophone();
     voicePlayback.stopActiveSound();
     if (animFrameRef.current) {
@@ -195,6 +206,13 @@ export function useStabilityEngine({
         emitQuestEvent('STABILITY_PASSED', 1);
       }
 
+      try {
+        const prevBest = parseFloat(localStorage.getItem('laclave_stability_max_sec') || '0') || 0;
+        if (clampedHeld > prevBest) {
+          localStorage.setItem('laclave_stability_max_sec', String(clampedHeld));
+        }
+      } catch {}
+
       let mult = 1.0;
       if (clampedHeld >= 8.5) mult = 3.0;
       else if (clampedHeld >= 6.0) mult = 2.0;
@@ -226,7 +244,9 @@ export function useStabilityEngine({
   const startChallenge = async () => {
     audioService.playClickSound();
     cleanup();
+    const sessionToken = ++startSessionTokenRef.current;
 
+    setMicError(null);
     setPhase('singing');
     setTimeLeft(10);
     setInTuneSeconds(0);
@@ -247,22 +267,31 @@ export function useStabilityEngine({
     const targetFreq = selectedNote.frequency;
 
     const micSuccess = await audioService.startMicrophone((pitchHz) => {
-      if (pitchHz > 55 && pitchHz < 1200) {
+      if (!isMountedRef.current || startSessionTokenRef.current !== sessionToken) return;
+      if (pitchHz > 55 && pitchHz <= 1250) {
         latestPitchRef.current = pitchHz;
       } else {
         latestPitchRef.current = null;
       }
     });
 
+    if (!isMountedRef.current || startSessionTokenRef.current !== sessionToken) {
+      if (micSuccess) audioService.stopMicrophone();
+      return;
+    }
+
     if (!micSuccess) {
-      alert('Se requiere acceso al micrófono para el Desafío de Estabilidad.');
+      setMicError('Se requiere permiso de micrófono para el Desafío de Estabilidad.');
       setPhase('setup');
       return;
     }
 
     const loop = () => {
+      if (!isMountedRef.current || startSessionTokenRef.current !== sessionToken) return;
       const currentTime = performance.now();
-      const deltaMs = currentTime - lastFrameTimeRef.current;
+      const rawDeltaMs = currentTime - lastFrameTimeRef.current;
+      // Limitar deltaMs para evitar saltos ficticios si se cambia de pestaña
+      const deltaMs = Math.min(100, Math.max(0, rawDeltaMs));
       lastFrameTimeRef.current = currentTime;
 
       const elapsedSec = (currentTime - challengeStartTimeRef.current) / 1000;
@@ -272,12 +301,12 @@ export function useStabilityEngine({
       let inTune = false;
       let currentCents = 0;
 
-      if (pitch !== null && pitch > 0) {
+      if (pitch !== null && pitch > 0 && targetFreq > 0) {
         // Cálculo logarítmico acústico con equivalencia de octava
         currentCents = calculateCentsOff(pitch, targetFreq, true);
         if (Math.abs(currentCents) <= STABILITY_TOLERANCE_CENTS) {
           inTune = true;
-          inTuneMsRef.current += deltaMs;
+          inTuneMsRef.current = Math.min(10000, inTuneMsRef.current + deltaMs);
 
           if (currentTime - lastVibeRef.current > 1000) {
             audioService.vibrateInTune();
@@ -366,6 +395,7 @@ export function useStabilityEngine({
     finalScore,
     xpMultiplier,
     earnedXp,
-    stabilityPercent
+    stabilityPercent,
+    micError
   };
 }

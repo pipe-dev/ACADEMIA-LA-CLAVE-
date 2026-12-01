@@ -1,14 +1,32 @@
 import { NextResponse } from 'next/server';
 import { execFile } from 'child_process';
 import fs from 'fs';
+import { getAuthUser } from '@/lib/authSession';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
-// Caché en memoria para enlaces de streaming directos (evita re-extracción en seek o replay)
+// Caché en memoria acotada para enlaces de streaming directos (evita re-extracción en seek o replay)
 interface CachedAudio {
   url: string;
   userAgent: string;
   expire: number;
 }
+const MAX_AUDIO_CACHE_SIZE = 150;
 const audioUrlCache = new Map<string, CachedAudio>();
+
+function setCachedAudio(videoId: string, entry: CachedAudio): void {
+  const now = Date.now();
+  for (const [k, v] of audioUrlCache) {
+    if (v.expire <= now) {
+      audioUrlCache.delete(k);
+    }
+  }
+  while (audioUrlCache.size >= MAX_AUDIO_CACHE_SIZE) {
+    const oldestKey = audioUrlCache.keys().next().value;
+    if (!oldestKey) break;
+    audioUrlCache.delete(oldestKey);
+  }
+  audioUrlCache.set(videoId, entry);
+}
 
 const INNERTUBE_CLIENTS = [
   {
@@ -163,7 +181,7 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
       userAgent: pureJsResult.userAgent,
       expire: Date.now() + 2 * 3600 * 1000
     };
-    audioUrlCache.set(videoId, entry);
+    setCachedAudio(videoId, entry);
     return entry;
   }
 
@@ -180,7 +198,7 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
             userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
             expire: Date.now() + 2 * 3600 * 1000
           };
-          audioUrlCache.set(videoId, entry);
+          setCachedAudio(videoId, entry);
           return entry;
         }
       }
@@ -214,7 +232,7 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
           userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           expire: Date.now() + 2 * 3600 * 1000
         };
-        audioUrlCache.set(videoId, entry);
+        setCachedAudio(videoId, entry);
         resolve(entry);
       });
     });
@@ -224,15 +242,7 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
 }
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 200,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, OPTIONS, HEAD',
-      'Access-Control-Allow-Headers': 'Range, Content-Type, Accept',
-      'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
-    }
-  });
+  return new NextResponse(null, { status: 204 });
 }
 
 export async function HEAD(req: Request) {
@@ -241,28 +251,32 @@ export async function HEAD(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
+    const rate = await checkRateLimitDistributed(`yt_audio_${authUser.id}`, 60, 60000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas solicitudes de audio.' }, { status: 429 });
+    }
+
     const { searchParams } = new URL(req.url);
     const videoId = searchParams.get('videoId');
     if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
       return NextResponse.json(
         { error: "Parametro videoId invalido o ausente. Se requieren 11 caracteres alfanumericos." },
-        { status: 400, headers: { 'Access-Control-Allow-Origin': '*' } }
+        { status: 400 }
       );
     }
 
     let audioInfo: { url: string; userAgent: string };
     try {
       audioInfo = await getAudioUrl(videoId);
-    } catch (extractErr: any) {
+    } catch {
       return NextResponse.json(
-        { error: extractErr.message || "Extraction unavailable", fallback: true },
-        { 
-          status: 503, 
-          headers: { 
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Methods': 'GET, OPTIONS, HEAD'
-          } 
-        }
+        { error: "Extraction unavailable", fallback: true },
+        { status: 503 }
       );
     }
 
@@ -298,11 +312,8 @@ export async function GET(req: Request) {
     }
 
     const responseHeaders = new Headers();
-    responseHeaders.set('Access-Control-Allow-Origin', '*');
-    responseHeaders.set('Access-Control-Allow-Methods', 'GET, OPTIONS, HEAD');
-    responseHeaders.set('Access-Control-Allow-Headers', 'Range, Content-Type, Accept');
-    responseHeaders.set('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
     responseHeaders.set('Accept-Ranges', 'bytes');
+    responseHeaders.set('Vary', 'Cookie');
 
     const ct = upstreamRes.headers.get('content-type') || 'audio/mp4';
     responseHeaders.set('Content-Type', ct);
@@ -324,15 +335,11 @@ export async function GET(req: Request) {
       status: upstreamRes.status,
       headers: responseHeaders
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error in /api/yt-audio:", error);
-    return new NextResponse(error.message || "Error extracting audio", { 
-      status: 500, 
-      headers: { 
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, OPTIONS, HEAD',
-        'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
-      } 
-    });
+    return NextResponse.json(
+      { error: "Error al transmitir el audio." },
+      { status: 500 }
+    );
   }
 }

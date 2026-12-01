@@ -13,10 +13,18 @@ export function useKaraokeScoring() {
   const maxComboRef = useRef<number>(0);
   const comboIdCounter = useRef<number>(0);
   const scoreRef = useRef<number>(0);
+  const comboTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
     scoreRef.current = score;
   }, [score]);
+
+  useEffect(() => {
+    return () => {
+      comboTimeoutsRef.current.forEach(clearTimeout);
+      comboTimeoutsRef.current = [];
+    };
+  }, []);
 
   const handleHitUpdate = useCallback((isHit: boolean) => {
     if (isHit) {
@@ -63,9 +71,10 @@ export function useKaraokeScoring() {
               ...curr.slice(-2),
               { id, text: comboMsg, color: 'text-amber-300' }
             ]);
-            setTimeout(() => {
+            const timeoutId = setTimeout(() => {
               setComboTexts((curr) => curr.filter((t) => t.id !== id));
             }, 1400);
+            comboTimeoutsRef.current.push(timeoutId);
           }
 
           return nextCombo;
@@ -87,6 +96,8 @@ export function useKaraokeScoring() {
   }, [multiplier]);
 
   const resetScoring = useCallback(() => {
+    comboTimeoutsRef.current.forEach(clearTimeout);
+    comboTimeoutsRef.current = [];
     setScore(0);
     setComboCount(0);
     setMultiplier(1);

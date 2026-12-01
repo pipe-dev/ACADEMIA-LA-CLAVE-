@@ -64,6 +64,7 @@ export function useVocalRemover(initialVideoId?: string) {
   // Niveles guardados
   const vocalLevelRef = useRef<number>(0);
   const drumBoostRef = useRef<number>(1.0); // 1.0 = ganancia unitaria limpia y balanceada
+  const userMasterVolumeRef = useRef<number>(1.0); // Factor 0.0..1.0 ajustado manualmente por el usuario
 
   const updateMix = useCallback((vocalLvl: number, drumBoostLvl: number) => {
     const clampedVocal = Math.max(0, Math.min(1, vocalLvl));
@@ -208,6 +209,8 @@ export function useVocalRemover(initialVideoId?: string) {
   }, [updateMix]);
 
   const setMasterVolume = useCallback((vol: number) => { // 0 a 100
+    const normalizedVol = Math.max(0, Math.min(1, vol / 100));
+    userMasterVolumeRef.current = normalizedVol;
     if (masterGainRef.current) {
       const isIos = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
       const isHeadphones = audioService.isUsingHeadphones();
@@ -216,7 +219,7 @@ export function useVocalRemover(initialVideoId?: string) {
       const boostMultiplier = 2.5;
       const micCompensation = isMicActiveNow ? boostMultiplier : 1.0;
       const targetGain = isHeadphones ? 1.0 : (baseScale * micCompensation);
-      masterGainRef.current.gain.value = Math.max(0, Math.min(1, vol / 100)) * targetGain;
+      masterGainRef.current.gain.value = normalizedVol * targetGain;
     }
   }, []);
 
@@ -481,7 +484,7 @@ export function useVocalRemover(initialVideoId?: string) {
       const targetGain = isHeadphones ? 1.0 : (isMicActiveNow ? baseMaster * boostMultiplier : baseMaster);
 
       const masterGain = ctx.createGain();
-      masterGain.gain.value = targetGain;
+      masterGain.gain.value = targetGain * userMasterVolumeRef.current;
       masterGainRef.current = masterGain;
 
       // Limitador de estudio tipo Brickwall en -0.2 dB con ratio 12 fiel a v1.0.53 con refuerzo anti-ducking 2.5x
@@ -763,7 +766,11 @@ export function useVocalRemover(initialVideoId?: string) {
           const base = isIos ? 1.15 : 1.0;
           const boostMultiplier = 2.5;
           const target = isHeadphones ? 1.0 : (active ? base * boostMultiplier : base);
-          masterGainRef.current.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
+          masterGainRef.current.gain.setTargetAtTime(
+            target * userMasterVolumeRef.current,
+            ctx.currentTime,
+            0.03
+          );
         }
       }
       if (active && audioRef.current && !isUserPausedRef.current && audioRef.current.paused) {

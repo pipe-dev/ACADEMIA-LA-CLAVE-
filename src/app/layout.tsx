@@ -26,7 +26,7 @@ export default function RootLayout({
     <html lang="es" className="bg-[#f8f9ff] dark:bg-[#071322]" suppressHydrationWarning>
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="theme-color" content="#071322" media="(prefers-color-scheme: dark)" />
         <meta name="theme-color" content="#f8f9ff" media="(prefers-color-scheme: light)" />
@@ -75,10 +75,6 @@ export default function RootLayout({
                     }
                   });
                 }
-                try {
-                  localStorage.removeItem('laclave_offline_content_v1');
-                  localStorage.removeItem('laclave_offline_queue_v1');
-                } catch(e) {}
               }
             `,
           }}

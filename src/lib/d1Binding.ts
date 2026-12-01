@@ -43,6 +43,19 @@ export function getD1EnvVar(key: string): string | undefined {
   return undefined;
 }
 
+export function isProductionRuntime(): boolean {
+  return typeof process === 'undefined' || process.env?.NODE_ENV === 'production';
+}
+
+export function isD1Configured(): boolean {
+  return Boolean(
+    getNativeD1() ||
+      (getD1EnvVar('CLOUDFLARE_D1_ACCOUNT_ID') &&
+        getD1EnvVar('CLOUDFLARE_D1_DATABASE_ID') &&
+        getD1EnvVar('CLOUDFLARE_D1_API_TOKEN'))
+  );
+}
+
 /**
  * Obtiene el binding nativo de Cloudflare D1 cuando corre dentro de Cloudflare Pages / Workers.
  * El binding nativo se comunica directamente con el motor SQLite en el Edge sin pasar por

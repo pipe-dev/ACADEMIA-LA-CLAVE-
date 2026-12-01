@@ -80,7 +80,7 @@ export const DrumCanvas: React.FC<DrumCanvasProps> = ({
   const sceneKeyRef = useRef<string>('');
 
   const dragPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const prevRenderTime = useRef<number>(performance.now());
+  const prevRenderTime = useRef<number>(0);
   const parallaxXRef = useRef(0);
   const parallaxYRef = useRef(0);
   const tiltRef = useRef(0);
@@ -298,6 +298,7 @@ export const DrumCanvas: React.FC<DrumCanvasProps> = ({
       ctx.clearRect(0, 0, width, height);
 
       const now = performance.now();
+      if (prevRenderTime.current === 0) prevRenderTime.current = now;
       const speedFactor = isSlowMo ? 0.3 : 1.0;
       const dt = Math.min((now - prevRenderTime.current) / 1000, 0.05);
       prevRenderTime.current = now;

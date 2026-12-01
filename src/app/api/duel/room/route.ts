@@ -1,29 +1,66 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
 import { d1Db, DuelRoomRow, DuelType } from '@/lib/d1Client';
+import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
+
+const ROOM_TTL_MS = 10 * 60 * 1000;
+const MAX_SDP_BYTES = 32768;
+const ALLOWED_DUEL_TYPES = new Set<DuelType>([
+  'pitch_duel',
+  'rhythm_duel',
+  'sky_run_duel',
+  'rhythm_sphere_duel',
+]);
+
+function isValidSdpJson(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_SDP_BYTES) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed && typeof parsed === 'object' && typeof parsed.sdp === 'string');
+  } catch {
+    return false;
+  }
+}
 
 // Crear sala con SDP Offer, unirse con SDP Answer o consultar estado
 export async function POST(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
+    const rate = await checkRateLimitDistributed(`duel_room_post_${authUser.id}`, 40, 60000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas solicitudes de duelo.' }, { status: 429 });
+    }
+
     const body = await req.json();
     const { action } = body;
 
     // 1. Crear Sala de Duelo
     if (action === 'create') {
       const { challengerCode, opponentCode, targetNote, offerSdp, duelType } = body;
-      if (!challengerCode || !targetNote || !offerSdp) {
-        return NextResponse.json({ error: 'challengerCode, targetNote y offerSdp son requeridos' }, { status: 400 });
+      const cleanChallenger = typeof challengerCode === 'string' ? challengerCode.trim().toUpperCase().slice(0, 32) : '';
+      const cleanOpponent = typeof opponentCode === 'string' ? opponentCode.trim().toUpperCase().slice(0, 32) : undefined;
+      const cleanNote = sanitizeString(targetNote, 40);
+
+      if (!cleanChallenger || !cleanNote || !isValidSdpJson(offerSdp)) {
+        return NextResponse.json({ error: 'Parametros de sala invalidos.' }, { status: 400 });
       }
 
       const roomId = `room_${crypto.randomUUID()}`;
-      const effectiveType: DuelType = duelType || 'pitch_duel';
+      const effectiveType: DuelType = ALLOWED_DUEL_TYPES.has(duelType) ? duelType : 'pitch_duel';
 
       const room: DuelRoomRow = {
         room_id: roomId,
         duel_type: effectiveType,
-        challenger_code: challengerCode,
-        opponent_code: opponentCode,
-        target_note: targetNote,
+        challenger_code: cleanChallenger,
+        opponent_code: cleanOpponent,
+        target_note: cleanNote,
         offer_sdp: offerSdp,
         status: 'waiting',
         created_at: Date.now()
@@ -36,17 +73,28 @@ export async function POST(req: Request) {
     // 2. Unirse a Sala y responder con SDP Answer
     if (action === 'join') {
       const { roomId, opponentCode, answerSdp } = body;
-      if (!roomId || !answerSdp) {
-        return NextResponse.json({ error: 'roomId y answerSdp son requeridos' }, { status: 400 });
+      if (typeof roomId !== 'string' || !roomId || !isValidSdpJson(answerSdp)) {
+        return NextResponse.json({ error: 'roomId y answerSdp validos son requeridos' }, { status: 400 });
       }
 
       const room = await d1Db.getDuelRoom(roomId);
       if (!room) {
         return NextResponse.json({ error: 'Sala no encontrada o expirada' }, { status: 404 });
       }
+      if (Date.now() - room.created_at > ROOM_TTL_MS || room.status === 'expired') {
+        return NextResponse.json({ error: 'La sala ha expirado' }, { status: 410 });
+      }
+      if (room.status !== 'waiting' || room.answer_sdp) {
+        return NextResponse.json({ error: 'La sala ya no acepta participantes' }, { status: 409 });
+      }
+
+      const cleanOpponent = typeof opponentCode === 'string' ? opponentCode.trim().toUpperCase().slice(0, 32) : '';
+      if (room.opponent_code && cleanOpponent && room.opponent_code.toUpperCase() !== cleanOpponent) {
+        return NextResponse.json({ error: 'Sala reservada para otro participante' }, { status: 403 });
+      }
 
       const updated = await d1Db.updateDuelRoom(roomId, {
-        opponent_code: opponentCode || room.opponent_code,
+        opponent_code: cleanOpponent || room.opponent_code,
         answer_sdp: answerSdp,
         status: 'connected'
       });
@@ -55,15 +103,19 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: 'Accion no valida' }, { status: 400 });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Error interno';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 });
   }
 }
 
 // Consultar sala (polling de senalizacion)
 export async function GET(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const roomId = searchParams.get('roomId');
 
@@ -75,10 +127,12 @@ export async function GET(req: Request) {
     if (!room) {
       return NextResponse.json({ error: 'Sala no encontrada' }, { status: 404 });
     }
+    if (Date.now() - room.created_at > ROOM_TTL_MS || room.status === 'expired') {
+      return NextResponse.json({ error: 'La sala ha expirado' }, { status: 410 });
+    }
 
     return NextResponse.json({ success: true, room });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Error interno';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 });
   }
 }

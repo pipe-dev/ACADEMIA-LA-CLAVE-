@@ -101,6 +101,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const buildInfo = useMemo(() => getAppBuildInfo(), []);
 
   const hasMountedRef = useRef<boolean>(false);
+  const modalTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const scheduleModalTimer = (fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      modalTimersRef.current = modalTimersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    modalTimersRef.current.push(id);
+  };
+
+  useEffect(() => {
+    return () => {
+      modalTimersRef.current.forEach(clearTimeout);
+      modalTimersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     if (!hasMountedRef.current) {
@@ -128,7 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       await navigator.clipboard.writeText(logger.exportLogsAsString());
       setLogsCopied(true);
-      setTimeout(() => setLogsCopied(false), 2000);
+      scheduleModalTimer(() => setLogsCopied(false), 2000);
     } catch {
       alert('No se pudo copiar automáticamente.');
     }
@@ -160,7 +176,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handlePrecacheOffline = () => {
     setOfflineDownloading(true);
-    setTimeout(() => {
+    scheduleModalTimer(() => {
       cacheAllContentLocally();
       setOfflineDownloaded(true);
       setOfflineDownloading(false);
@@ -170,9 +186,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleManualSync = () => {
     setSyncing(true);
-    setTimeout(() => {
-      const { updatedStats } = syncPendingOfflineProgress(userStats);
-      onUpdateStats(updatedStats);
+    scheduleModalTimer(() => {
+      const { updatedStats, syncResult } = syncPendingOfflineProgress(userStats);
+      if (
+        syncResult &&
+        (syncResult.totalXpAdded > 0 ||
+          syncResult.streakAdded > 0 ||
+          updatedStats.lessonsCompleted !== userStats.lessonsCompleted ||
+          updatedStats.practiceMinutes !== userStats.practiceMinutes)
+      ) {
+        onUpdateStats(updatedStats);
+      }
       setQueueCount(0);
       setSyncing(false);
       audioService.playSoftDing();
@@ -233,35 +257,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       console.warn('Could not persist profile to localStorage', e);
     }
 
-    // 2. Immediately push update to server API so DB user record and progress are updated right away
-    try {
-      fetch('/api/user/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          xp: userStats.xp || 0,
-          level: userStats.level || 1,
-          streak: userStats.streak || 0,
-          name: trimmedName,
-          progressData: JSON.stringify({
-            userStats: { ...userStats, ...updatedStats },
-            unitsProgress: localStorage.getItem('laclave_units_v8'),
-            dailyQuests: localStorage.getItem('laclave_daily_quests_state_v2'),
-            vocalRange: JSON.stringify(targetRangeData),
-            vocalRangeClassification: vocalRange,
-            voiceGender: determinedGender,
-          }),
-        }),
-      }).catch(() => {});
-    } catch {}
-
-    // 3. Dispatch force sync event so useCloudProgressSync immediately updates without debounce delay
+    // 2. Disparar un único push coordinado vía useCloudProgressSync / MutationQueue tras propagar estado
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('laclave_force_cloud_sync'));
+      scheduleModalTimer(() => {
+        window.dispatchEvent(new CustomEvent('laclave_force_cloud_sync'));
+      }, 0);
     }
 
     setSavedNotice(true);
-    setTimeout(() => {
+    scheduleModalTimer(() => {
       setSavedNotice(false);
       handleClose();
     }, 800);
@@ -372,6 +376,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <button
           onClick={async () => {
+            try {
+              const { clearAccountProgressStorage, clearSessionClientCache } = await import('../utils/accountStorage');
+              clearSessionClientCache();
+              clearAccountProgressStorage({ clearOwner: true });
+            } catch {}
             try {
               await fetch('/api/auth/logout', { method: 'POST' });
             } finally {

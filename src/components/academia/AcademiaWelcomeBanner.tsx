@@ -68,16 +68,12 @@ export const AcademiaWelcomeBanner: React.FC<AcademiaWelcomeBannerProps> = ({
     <section id="tour-academia-welcome" className="mb-2">
       <div
         onClick={handleNextMessage}
-        className={`backdrop-blur-2xl p-5 sm:p-6 rounded-3xl relative overflow-hidden transition-all cursor-pointer active:scale-[0.98] select-none h-[112px] flex flex-col justify-center group ${
+        className={`p-5 sm:p-6 rounded-3xl relative overflow-hidden transition-all cursor-pointer active:scale-[0.98] select-none h-[112px] flex flex-col justify-center group ${
           zenMode
             ? 'bg-[#1f2125] border border-[#2e3138] shadow-[0px_4px_20px_rgba(0,0,0,0.5)]'
-            : 'bg-[#ffffff] dark:bg-[#102034] shadow-[0px_8px_32px_0px_rgba(0,0,0,0.05)] border border-white/80 dark:border-white/10'
+            : 'bg-[#ffffff] dark:bg-[#102034] shadow-[0px_8px_32px_0px_rgba(0,0,0,0.05)] border border-slate-200/70 dark:border-white/10'
         }`}
       >
-        {!zenMode && (
-          <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 dark:bg-indigo-500/20 blur-3xl rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
-        )}
-
         <div className="relative z-10 space-y-1 max-w-[85%]">
           <h2
             className={`font-heading font-black text-lg sm:text-xl shrink-0 ${

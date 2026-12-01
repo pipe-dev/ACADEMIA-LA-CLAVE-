@@ -33,6 +33,11 @@ export function useBreathingEngine(onGrantXp?: (amount: number) => void) {
   }, []);
 
   const balloonRef = useRef<HTMLDivElement | null>(null);
+  const elapsedRef = useRef<number>(0);
+  const onGrantXpRef = useRef(onGrantXp);
+  useEffect(() => {
+    onGrantXpRef.current = onGrantXp;
+  }, [onGrantXp]);
 
   const currentTech = useMemo(
     () =>
@@ -102,74 +107,74 @@ export function useBreathingEngine(onGrantXp?: (amount: number) => void) {
   // Reset progress when technique changes
   useEffect(() => {
     setIsActive(false);
+    elapsedRef.current = 0;
     setElapsedSeconds(0);
   }, [selectedTechId]);
 
-  // Single rock-solid timeline timer
+  // Single rock-solid timeline timer (side effects run outside setState updaters)
   useEffect(() => {
     if (!isActive) return;
 
     const intervalId = window.setInterval(() => {
-      setElapsedSeconds((prev) => {
-        const next = prev + 1;
+      const next = elapsedRef.current + 1;
 
-        if (next >= totalDuration) {
-          setIsActive(false);
-          audioService.playLessonCompleteSound();
-          audioService.vibrate([40, 60, 40]);
-          confetti({
-            particleCount: 60,
-            spread: 70,
-            origin: { y: 0.6 }
-          });
-          emitStreakEligibleAction();
-          emitQuestEvent('BREATHING_SESSION', 1);
+      if (next >= totalDuration) {
+        elapsedRef.current = totalDuration;
+        setElapsedSeconds(totalDuration);
+        setIsActive(false);
+        audioService.playLessonCompleteSound();
+        audioService.vibrate([40, 60, 40]);
+        confetti({
+          particleCount: 60,
+          spread: 70,
+          origin: { y: 0.6 }
+        });
+        emitStreakEligibleAction();
+        emitQuestEvent('BREATHING_SESSION', 1);
 
-          // Update breathing completed count for badge_5 ("Respiración consciente")
-          try {
-            const currentCount = parseInt(localStorage.getItem('laclave_breathing_completed_count') || '0', 10) || 0;
-            localStorage.setItem('laclave_breathing_completed_count', String(currentCount + 1));
-          } catch {}
+        // Update breathing completed count for badge_5 ("Respiración consciente")
+        try {
+          const currentCount = parseInt(localStorage.getItem('laclave_breathing_completed_count') || '0', 10) || 0;
+          localStorage.setItem('laclave_breathing_completed_count', String(currentCount + 1));
+        } catch {}
 
-          if (onGrantXp) {
-            onGrantXp(20);
-          }
-
-          return totalDuration;
+        if (onGrantXpRef.current) {
+          onGrantXpRef.current(20);
         }
+        return;
+      }
 
-        const timeInCycle = next % cycleDuration;
-        if (phaseBoundaries.includes(timeInCycle)) {
-          // Identify the exact phase starting at this second boundary
-          let accum = 0;
-          let startingPhase = currentTech.phases[0];
-          for (let i = 0; i < currentTech.phases.length; i++) {
-            if (accum === timeInCycle) {
-              startingPhase = currentTech.phases[i];
-              break;
-            }
-            accum += currentTech.phases[i].duration;
+      elapsedRef.current = next;
+      setElapsedSeconds(next);
+
+      const timeInCycle = next % cycleDuration;
+      if (phaseBoundaries.includes(timeInCycle)) {
+        let accum = 0;
+        let startingPhase = currentTech.phases[0];
+        for (let i = 0; i < currentTech.phases.length; i++) {
+          if (accum === timeInCycle) {
+            startingPhase = currentTech.phases[i];
+            break;
           }
-          audioService.playBreathCue(startingPhase.type);
+          accum += currentTech.phases[i].duration;
         }
-
-        return next;
-      });
+        audioService.playBreathCue(startingPhase.type);
+      }
     }, 1000);
 
     return () => clearInterval(intervalId);
-  }, [isActive, totalDuration, cycleDuration, phaseBoundaries, currentTech, onGrantXp]);
+  }, [isActive, totalDuration, cycleDuration, phaseBoundaries, currentTech]);
 
   const handleToggleActive = useCallback(() => {
     if (isFinished) {
       audioService.playBreathCue(currentTech.phases[0].type);
+      elapsedRef.current = 0;
       setElapsedSeconds(0);
       setIsActive(true);
     } else {
       setIsActive((prev) => {
         const nextState = !prev;
         if (nextState) {
-          // Play initial cue for the currently visible phase when starting
           audioService.playBreathCue(currentPhase.type);
         } else {
           audioService.playClickSound();
@@ -182,6 +187,7 @@ export function useBreathingEngine(onGrantXp?: (amount: number) => void) {
   const handleReset = useCallback(() => {
     audioService.playClickSound();
     setIsActive(false);
+    elapsedRef.current = 0;
     setElapsedSeconds(0);
   }, []);
 

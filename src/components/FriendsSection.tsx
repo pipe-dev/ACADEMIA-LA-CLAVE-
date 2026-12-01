@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Users } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../utils/audioService';
@@ -18,6 +18,9 @@ import { friendsSyncService } from '../utils/friendsSyncService';
 import { CautionTapeRibbon } from './ui/CautionTapeRibbon';
 
 export type { FriendItem } from './friends/friendsTypes';
+
+// Pausado temporalmente hasta el lanzamiento de Duelos y Amigos (evita llamadas D1 en segundo plano)
+const FRIENDS_NETWORK_SYNC_ENABLED = false;
 
 export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLevel, zenMode = false }) => {
   // Generate or read persistent My Friend Code
@@ -51,9 +54,27 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
   const [isDuelModalOpen, setIsDuelModalOpen] = useState<boolean>(false);
   const [selectedDuelOpponent, setSelectedDuelOpponent] = useState<FriendItem | null>(null);
   const [selectedFriendForDetail, setSelectedFriendForDetail] = useState<FriendItem | null>(null);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // Background sync: perfil propio y clasificacion en Cloudflare D1
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  }, []);
+
   useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
+
+  // Background sync: perfil propio y clasificacion en Cloudflare D1 (pausado mientras el módulo está oculto)
+  useEffect(() => {
+    if (!FRIENDS_NETWORK_SYNC_ENABLED) return;
+
     friendsSyncService.syncMyProfile({
       code: myCode,
       name: 'Tú',
@@ -88,32 +109,51 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
     }
   }, [friends]);
 
-  const handleCopyCode = () => {
+  const copyToClipboardSafe = useCallback(async (text: string): Promise<boolean> => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    return false;
+  }, []);
+
+  const handleCopyCode = async () => {
     audioService.playClickSound();
-    navigator.clipboard.writeText(myCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2200);
+    const ok = await copyToClipboardSafe(myCode);
+    if (ok) {
+      setCopied(true);
+      scheduleTimer(() => setCopied(false), 2200);
+    } else {
+      setFeedbackMsg({ text: 'Copia manualmente tu código desde la tarjeta.', type: 'info' });
+      scheduleTimer(() => setFeedbackMsg(null), 3000);
+    }
   };
 
-  const handleShareCode = () => {
+  const handleShareCode = async () => {
     audioService.playClickSound();
     const shareText = `¡Agrégame en La Clave Vocal con mi Código de Cantante: ${myCode}! Practiquemos solfeo y afinación juntos.`;
-    
-    if (navigator.share) {
-      navigator.share({
-        title: 'Mi Código de La Clave Vocal',
-        text: shareText,
-        url: window.location.href
-      }).catch(() => {
-        navigator.clipboard.writeText(shareText);
-        setFeedbackMsg({ text: '¡Texto de invitación copiado al portapapeles!', type: 'success' });
-      });
-    } else {
-      navigator.clipboard.writeText(shareText);
-      setFeedbackMsg({ text: '¡Texto de invitación copiado al portapapeles!', type: 'success' });
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Mi Código de La Clave Vocal',
+          text: shareText,
+          url: window.location.href
+        });
+        return;
+      } catch {}
     }
 
-    setTimeout(() => setFeedbackMsg(null), 3000);
+    const ok = await copyToClipboardSafe(shareText);
+    setFeedbackMsg({
+      text: ok
+        ? '¡Texto de invitación copiado al portapapeles!'
+        : `Comparte tu código de cantante: ${myCode}`,
+      type: ok ? 'success' : 'info',
+    });
+    scheduleTimer(() => setFeedbackMsg(null), 3000);
   };
 
   const handleAddFriendByCode = async (e: React.FormEvent) => {
@@ -140,7 +180,7 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
 
     let friendToAdd: FriendItem;
 
-    // 1. Intentar buscar en Cloudflare D1
+    // Buscar únicamente registros reales en D1 o catálogo local conocido (sin inventar perfiles falsos)
     const searchRes = await friendsSyncService.searchFriendByCode(formattedCode);
     if (searchRes.found && searchRes.singer) {
       friendToAdd = searchRes.singer;
@@ -151,43 +191,12 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
         id: `friend_${Date.now()}`
       };
     } else {
-      const sampleAvatars = [
-        '/avatars/avatar-soprano.svg',
-        '/avatars/avatar-tenor.svg',
-        '/avatars/avatar-mezzosoprano.svg',
-        '/avatars/avatar-baritono.svg',
-        '/avatars/avatar-contralto.svg',
-        '/avatars/avatar-bajo.svg',
-        '/avatars/avatar-armonia.svg',
-        '/avatars/avatar-acustico.svg',
-      ];
-      const sampleNames = ['Valentina Sol', 'Diego Vocal', 'Lucía Armonía', 'Gabriel Canto', 'Andrés Tenor'];
-      const pickedName = sampleNames[Math.floor(Math.random() * sampleNames.length)];
-      const pickedAvatar = sampleAvatars[Math.floor(Math.random() * sampleAvatars.length)];
-
-      const randLevel = Math.floor(Math.random() * 6) + 2;
-      const randXp = Math.floor(Math.random() * 800) + 500;
-      friendToAdd = {
-        id: `friend_${Date.now()}`,
-        code: formattedCode,
-        name: pickedName,
-        avatar: pickedAvatar,
-        level: randLevel,
-        levelTitle: 'Cantante Entusiasmado',
-        streak: Math.floor(Math.random() * 10) + 1,
-        xpThisWeek: randXp,
-        totalXp: randXp * 3 + Math.floor(Math.random() * 500),
-        lessonsCompleted: randLevel * 4,
-        practiceMinutes: Math.floor(Math.random() * 120) + 60,
-        stabilityScore: Math.floor(Math.random() * 10) + 88,
-        badgesCount: Math.floor(Math.random() * 10) + 5,
-        vocalRange: 'Rango Vocal por Evaluar',
-        statusText: 'Acepto tu solicitud de amistad',
-        isOnline: true,
-        duelsWonAgainst: 0,
-        duelsLostAgainst: 0,
-        joinedDate: 'Hoy'
-      };
+      setFeedbackMsg({
+        text: searchRes.message || 'No encontramos ningún cantante registrado con ese código.',
+        type: 'error'
+      });
+      scheduleTimer(() => setFeedbackMsg(null), 3500);
+      return;
     }
 
     setFriends(prev => [friendToAdd, ...prev]);
@@ -201,7 +210,7 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
     });
 
     setFeedbackMsg({ text: `¡Has agregado a ${friendToAdd.name} como amigo!`, type: 'success' });
-    setTimeout(() => setFeedbackMsg(null), 3500);
+    scheduleTimer(() => setFeedbackMsg(null), 3500);
   };
 
   const handleSendNudge = (friend: FriendItem) => {
@@ -214,7 +223,7 @@ export const FriendsSection: React.FC<FriendsSectionProps> = ({ userXp, userLeve
       type: 'success'
     });
 
-    setTimeout(() => setFeedbackMsg(null), 3000);
+    scheduleTimer(() => setFeedbackMsg(null), 3000);
   };
 
   return (

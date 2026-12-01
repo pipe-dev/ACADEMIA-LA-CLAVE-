@@ -94,3 +94,11 @@ CREATE TABLE IF NOT EXISTS duel_rooms (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rooms_status ON duel_rooms(status);
+
+-- 7. Rate Limiting distribuido por Edge Worker
+CREATE TABLE IF NOT EXISTS rate_limits (
+  rate_key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 1,
+  expires_at INTEGER NOT NULL
+);

@@ -10,6 +10,15 @@ export function evaluateBadges(stats: UserStats): Badge[] {
     return ALL_50_SINGING_BADGES.map((b) => ({ ...b, progress: 0, unlocked: false }));
   }
 
+  const prevUnlockedAtMap = new Map<string, string>();
+  if (Array.isArray(stats.badges)) {
+    for (const prevBadge of stats.badges) {
+      if (prevBadge.unlocked && prevBadge.unlockedAt) {
+        prevUnlockedAtMap.set(prevBadge.id, prevBadge.unlockedAt);
+      }
+    }
+  }
+
   // 1. Afinador Levels Progress
   let tunerProgress: Record<string, Record<string, number>> = {};
   try {
@@ -34,7 +43,7 @@ export function evaluateBadges(stats: UserStats): Badge[] {
     }
   } catch {}
 
-  // 3. Other verifiable tool scores
+  // 3. Other verifiable tool scores & persisted Academy unit states
   const flappyScore = parseInt(localStorage.getItem('laclave_unit4_flappy_record') || '0', 10) || 0;
   const stabilityMaxSec = parseFloat(localStorage.getItem('laclave_stability_max_sec') || '0') || 0;
   const voiceEvalStars = parseInt(localStorage.getItem('laclave_voice_eval_stars') || '0', 10) || 0;
@@ -44,6 +53,28 @@ export function evaluateBadges(stats: UserStats): Badge[] {
   const notesListened = parseInt(localStorage.getItem('laclave_notes_listened_total') || '0', 10) || 0;
   const notesTuned = parseInt(localStorage.getItem('laclave_notes_tuned_total') || '0', 10) || 0;
   const maxCombo = parseInt(localStorage.getItem('laclave_tuner_max_combo') || '0', 10) || 0;
+  const explicitRhythmLessons = parseInt(localStorage.getItem('laclave_rhythm_lessons_completed') || '0', 10) || 0;
+
+  let savedUnits: Array<{ id?: number; nodes?: Array<{ status?: string }> }> = [];
+  try {
+    const rawUnits = localStorage.getItem('laclave_units_v8');
+    if (rawUnits) {
+      const parsedUnits = JSON.parse(rawUnits);
+      if (Array.isArray(parsedUnits)) savedUnits = parsedUnits;
+    }
+  } catch {}
+
+  const isUnitActuallyCompleted = (unitId: number): boolean => {
+    if (localStorage.getItem(`laclave_unit${unitId}_celebrated`) === 'true') return true;
+    const unit = savedUnits.find((u) => u.id === unitId);
+    return Boolean(unit?.nodes && unit.nodes.length > 0 && unit.nodes.every((n) => n.status === 'completed'));
+  };
+
+  const unit3 = savedUnits.find((u) => u.id === 3);
+  const unit3CompletedNodes = unit3?.nodes
+    ? unit3.nodes.filter((n) => n.status === 'completed').length
+    : 0;
+  const rhythmLessonsCount = Math.max(unit3CompletedNodes, explicitRhythmLessons);
 
   const hasVocalRange = Boolean(
     stats.vocalRangeData ||
@@ -51,10 +82,10 @@ export function evaluateBadges(stats: UserStats): Badge[] {
     localStorage.getItem('laclave_vocal_range_classification')
   );
 
-  const unit1Completed = Boolean(localStorage.getItem('laclave_unit1_celebrated') === 'true' || (stats.lessonsCompleted && stats.lessonsCompleted >= 4));
-  const unit2Completed = Boolean(localStorage.getItem('laclave_unit2_celebrated') === 'true' || (stats.lessonsCompleted && stats.lessonsCompleted >= 8));
-  const unit3Completed = Boolean(localStorage.getItem('laclave_unit3_celebrated') === 'true' || (stats.lessonsCompleted && stats.lessonsCompleted >= 12));
-  const unit4Completed = Boolean(localStorage.getItem('laclave_unit4_celebrated') === 'true' || (stats.lessonsCompleted && stats.lessonsCompleted >= 16));
+  const unit1Completed = isUnitActuallyCompleted(1);
+  const unit2Completed = isUnitActuallyCompleted(2);
+  const unit3Completed = isUnitActuallyCompleted(3);
+  const unit4Completed = isUnitActuallyCompleted(4);
   const unitsCelebratedCount = (unit1Completed ? 1 : 0) + (unit2Completed ? 1 : 0) + (unit3Completed ? 1 : 0) + (unit4Completed ? 1 : 0);
 
   return ALL_50_SINGING_BADGES.map((badge) => {
@@ -121,8 +152,8 @@ export function evaluateBadges(stats: UserStats): Badge[] {
       case 'badge_19': // Graduado Unidad 2
         currentProgress = unit2Completed ? 1 : 0;
         break;
-      case 'badge_20': // Pulso firme (3 lecciones ritmo)
-        currentProgress = Math.min(3, stats.lessonsCompleted || 0);
+      case 'badge_20': // Pulso firme (3 lecciones ritmo Unidad 3)
+        currentProgress = Math.min(3, rhythmLessonsCount);
         break;
       case 'badge_21': // Nivel 5
         currentProgress = Math.min(5, stats.level || 1);
@@ -226,7 +257,7 @@ export function evaluateBadges(stats: UserStats): Badge[] {
       ...badge,
       progress: currentProgress,
       unlocked: isUnlocked,
-      unlockedAt: isUnlocked ? (badge.unlockedAt || new Date().toISOString()) : undefined,
+      unlockedAt: isUnlocked ? (prevUnlockedAtMap.get(badge.id) || new Date().toISOString()) : undefined,
     };
   });
 }

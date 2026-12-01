@@ -2,37 +2,90 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminRequest, getCorsHeaders } from '@/lib/adminAuth';
 import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
 import { sanitizeString, sanitizeEmail, sanitizeAccessKey } from '@/lib/securityService';
+import { LEVEL_TIERS, MAX_APP_LEVEL, calculateLevelFromXP, getLevelTitle } from '@/utils/levelHelper';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function OPTIONS() {
+function parseFiniteInt(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.floor(value) : null;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.floor(parsed) : null;
+  }
+  return null;
+}
+
+function buildSynchronizedProgressData(
+  rawProgressData: string | undefined,
+  nextXp: number,
+  nextLevel: number,
+  nextStreak: number
+): string {
+  let parsed: Record<string, any> = {};
+  if (rawProgressData) {
+    try {
+      const candidate = JSON.parse(rawProgressData);
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate;
+      }
+    } catch {
+      parsed = {};
+    }
+  }
+
+  const tier =
+    LEVEL_TIERS.find((t) => t.level === nextLevel) ||
+    LEVEL_TIERS[LEVEL_TIERS.length - 1];
+  const existingStats =
+    parsed.userStats && typeof parsed.userStats === 'object' && !Array.isArray(parsed.userStats)
+      ? parsed.userStats
+      : {};
+
+  parsed.userStats = {
+    ...existingStats,
+    xp: nextXp,
+    level: nextLevel,
+    maxXP: tier.nextLevelXP,
+    levelTitle: getLevelTitle(nextLevel),
+    streak: nextStreak,
+  };
+
+  return JSON.stringify(parsed);
+}
+
+export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
     status: 204,
-    headers: getCorsHeaders(),
+    headers: getCorsHeaders(request),
   });
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
   if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders() });
+    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
   }
 
   try {
     const { id } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Cuerpo JSON inválido.' }, { status: 400, headers: getCorsHeaders(request) });
+    }
     const { action, days, ...updates } = body;
 
     const user = await userDb.getUserById(id);
     if (!user) {
-      return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404, headers: getCorsHeaders() });
+      return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404, headers: getCorsHeaders(request) });
     }
 
     let updated = null;
 
     if (action === 'renew') {
-      const additionalDays = typeof days === 'number' && days > 0 ? days : 30;
+      const additionalDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
       updated = await userDb.renewUser(id, additionalDays);
     } else if (action === 'toggle_block') {
       updated = await userDb.toggleUserBlock(id);
@@ -50,40 +103,92 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
 
       // Sumatoria acumulativa de dias cuando hay dias restantes
-      if (typeof updates.addDays === 'number' && updates.addDays > 0) {
+      if (updates.addDays !== undefined) {
+        const parsedAddDays = parseFiniteInt(updates.addDays);
+        if (parsedAddDays === null || parsedAddDays <= 0) {
+          return NextResponse.json({ error: 'addDays debe ser un entero positivo válido.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
         const currentExpiry = new Date(user.expires_at).getTime();
         const now = Date.now();
-        const baseTime = currentExpiry > now ? currentExpiry : now;
+        const baseTime = Number.isFinite(currentExpiry) && currentExpiry > now ? currentExpiry : now;
         sanitizedUpdates.expires_at = new Date(
-          baseTime + updates.addDays * 24 * 60 * 60 * 1000
+          baseTime + Math.min(3650, parsedAddDays) * 24 * 60 * 60 * 1000
         ).toISOString();
         sanitizedUpdates.status = 'active';
-      } else if (updates.expires_at) {
-        sanitizedUpdates.expires_at = new Date(updates.expires_at).toISOString();
+      } else if (updates.expires_at !== undefined && updates.expires_at !== null && updates.expires_at !== '') {
+        const parsedExpiry = new Date(updates.expires_at);
+        if (Number.isNaN(parsedExpiry.getTime())) {
+          return NextResponse.json({ error: 'Fecha de expiración (expires_at) inválida.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
+        sanitizedUpdates.expires_at = parsedExpiry.toISOString();
+      }
+
+      const hasProgressUpdates =
+        updates.level !== undefined ||
+        updates.xp !== undefined ||
+        updates.streak !== undefined;
+
+      let nextXp: number | null = null;
+      let nextLevel: number | null = null;
+      let nextStreak: number | null = null;
+
+      if (hasProgressUpdates) {
+        if (updates.xp !== undefined) {
+          const parsedXp = parseFiniteInt(updates.xp);
+          if (parsedXp === null || parsedXp < 0) {
+            return NextResponse.json({ error: 'El valor de xp debe ser un número >= 0.' }, { status: 400, headers: getCorsHeaders(request) });
+          }
+          nextXp = parsedXp;
+        }
+        if (updates.level !== undefined) {
+          const parsedLevel = parseFiniteInt(updates.level);
+          if (parsedLevel === null || parsedLevel < 1) {
+            return NextResponse.json({ error: 'El valor de level debe ser un número >= 1.' }, { status: 400, headers: getCorsHeaders(request) });
+          }
+          nextLevel = Math.min(MAX_APP_LEVEL, parsedLevel);
+        }
+        if (updates.streak !== undefined) {
+          const parsedStreak = parseFiniteInt(updates.streak);
+          if (parsedStreak === null || parsedStreak < 0) {
+            return NextResponse.json({ error: 'El valor de streak debe ser un número >= 0.' }, { status: 400, headers: getCorsHeaders(request) });
+          }
+          nextStreak = parsedStreak;
+        }
       }
 
       updated = await userDb.updateUser(id, sanitizedUpdates);
 
-      // Edicion de nivel, XP y racha de gamificacion
-      if (
-        updates.level !== undefined ||
-        updates.xp !== undefined ||
-        updates.streak !== undefined
-      ) {
+      // Edicion sincronizada de nivel, XP, racha y userStats dentro de progress_data
+      if (hasProgressUpdates && updated) {
         const existingProgress = await userDb.getUserProgress(user.id);
+        const resolvedXp = nextXp !== null ? nextXp : (existingProgress?.xp ?? 0);
+        const resolvedLevel =
+          nextLevel !== null
+            ? nextLevel
+            : nextXp !== null
+            ? calculateLevelFromXP(resolvedXp).level
+            : (existingProgress?.level ?? 1);
+        const resolvedStreak = nextStreak !== null ? nextStreak : (existingProgress?.streak ?? 0);
+        const syncedProgressData = buildSynchronizedProgressData(
+          existingProgress?.progress_data,
+          resolvedXp,
+          resolvedLevel,
+          resolvedStreak
+        );
+
         await userDb.saveUserProgress({
           userId: user.id,
           userEmail: sanitizedUpdates.email || user.email,
-          level: updates.level !== undefined ? Math.max(1, Number(updates.level)) : (existingProgress?.level ?? 1),
-          xp: updates.xp !== undefined ? Math.max(0, Number(updates.xp)) : (existingProgress?.xp ?? 0),
-          streak: updates.streak !== undefined ? Math.max(0, Number(updates.streak)) : (existingProgress?.streak ?? 0),
-          progressData: existingProgress?.progress_data || '{}',
+          level: resolvedLevel,
+          xp: resolvedXp,
+          streak: resolvedStreak,
+          progressData: syncedProgressData,
         });
       }
     }
 
     if (!updated) {
-      return NextResponse.json({ error: 'No se pudo actualizar el usuario.' }, { status: 500, headers: getCorsHeaders() });
+      return NextResponse.json({ error: 'No se pudo actualizar el usuario.' }, { status: 500, headers: getCorsHeaders(request) });
     }
 
     const computed = computeUserEffectiveStatus(updated);
@@ -104,25 +209,25 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             }
           : null,
       },
-    }, { headers: getCorsHeaders() });
+    }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || 'Error al actualizar usuario.' },
-      { status: 500, headers: getCorsHeaders() }
+      { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
   if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders() });
+    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
   }
 
   try {
     const { id } = await context.params;
     const user = await userDb.getUserById(id);
     if (!user) {
-      return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404, headers: getCorsHeaders() });
+      return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404, headers: getCorsHeaders(request) });
     }
 
     await userDb.deleteUser(id);
@@ -130,11 +235,11 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     return NextResponse.json({
       success: true,
       message: 'Usuario eliminado exitosamente.',
-    }, { headers: getCorsHeaders() });
+    }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || 'Error al eliminar usuario.' },
-      { status: 500, headers: getCorsHeaders() }
+      { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }

@@ -26,7 +26,9 @@ export function useSessionGuard() {
   });
 
   const sessionUserRef = useRef<SessionUser | null>(sessionUser);
-  sessionUserRef.current = sessionUser;
+  useEffect(() => {
+    sessionUserRef.current = sessionUser;
+  }, [sessionUser]);
 
   const [isValidating, setIsValidating] = useState<boolean>(true);
   const isKickingRef = useRef<boolean>(false);
@@ -82,9 +84,12 @@ export function useSessionGuard() {
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const reason = data.reason === 'blocked' ? 'blocked' : (data.reason === 'expired' ? 'expired' : 'ended');
-        kickOut(reason);
+        // Solo expulsar por fallo explícito de autenticación/autorización; tolerar errores transitorios 5xx / 429
+        if (res.status === 401 || res.status === 403) {
+          const data = await res.json().catch(() => ({}));
+          const reason = data.reason === 'blocked' ? 'blocked' : (data.reason === 'expired' ? 'expired' : 'ended');
+          kickOut(reason);
+        }
         return;
       }
 
@@ -165,8 +170,9 @@ export function useSessionGuard() {
     };
     window.addEventListener('storage', handleStorageChange);
 
-    // 3. Real-time heartbeat interval every 12 seconds to detect server revocations
+    // 3. Real-time heartbeat interval every 12 seconds when tab is visible
     const heartbeatTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       checkSession(true);
     }, 12000);
 

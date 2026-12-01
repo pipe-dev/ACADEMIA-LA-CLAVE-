@@ -1,8 +1,27 @@
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
 import { d1Db, DuelType } from '@/lib/d1Client';
+import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
+
+const ALLOWED_DUEL_TYPES = new Set<DuelType>([
+  'pitch_duel',
+  'rhythm_duel',
+  'sky_run_duel',
+  'rhythm_sphere_duel',
+]);
 
 export async function POST(req: Request) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+    }
+
+    const rate = await checkRateLimitDistributed(`friends_duel_${authUser.id}`, 30, 60000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
+    }
+
     const body = await req.json();
     const {
       challengerCode,
@@ -15,35 +34,49 @@ export async function POST(req: Request) {
       duelType
     } = body;
 
-    if (!challengerCode || !opponentCode || !targetNote) {
+    const cleanChallenger = typeof challengerCode === 'string' ? challengerCode.trim().toUpperCase().slice(0, 32) : '';
+    const cleanOpponent = typeof opponentCode === 'string' ? opponentCode.trim().toUpperCase().slice(0, 32) : '';
+    const cleanNote = sanitizeString(targetNote, 40);
+
+    if (!cleanChallenger || !cleanOpponent || !cleanNote) {
       return NextResponse.json({ error: 'Faltan datos obligatorios del duelo' }, { status: 400 });
     }
 
     const duelRecordId = `duel_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const effectiveType: DuelType = duelType || 'pitch_duel';
+    const effectiveType: DuelType = ALLOWED_DUEL_TYPES.has(duelType) ? duelType : 'pitch_duel';
+    const safeChallengerScore = Number.isFinite(Number(challengerScore))
+      ? Math.min(10000, Math.max(0, Math.round(Number(challengerScore))))
+      : 0;
+    const safeOpponentScore = Number.isFinite(Number(opponentScore))
+      ? Math.min(10000, Math.max(0, Math.round(Number(opponentScore))))
+      : 0;
+    const safeWinner =
+      winnerCode === cleanChallenger || winnerCode === cleanOpponent ? winnerCode : cleanChallenger;
+    const safeXp = Number.isFinite(Number(xpAwarded))
+      ? Math.min(100, Math.max(0, Math.round(Number(xpAwarded))))
+      : 50;
 
     await d1Db.recordDuel({
       id: duelRecordId,
       duel_type: effectiveType,
-      challenger_code: challengerCode,
-      opponent_code: opponentCode,
-      target_note: targetNote,
-      challenger_score: Number(challengerScore) || 0,
-      opponent_score: Number(opponentScore) || 0,
-      winner_code: winnerCode || challengerCode,
-      xp_awarded: Number(xpAwarded) || 50,
+      challenger_code: cleanChallenger,
+      opponent_code: cleanOpponent,
+      target_note: cleanNote,
+      challenger_score: safeChallengerScore,
+      opponent_score: safeOpponentScore,
+      winner_code: safeWinner,
+      xp_awarded: safeXp,
       created_at: new Date().toISOString()
     });
 
-    const headToHead = await d1Db.getHeadToHead(challengerCode, opponentCode);
+    const headToHead = await d1Db.getHeadToHead(cleanChallenger, cleanOpponent);
 
     return NextResponse.json({
       success: true,
       duelId: duelRecordId,
       headToHead
     });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Error interno';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 });
   }
 }

@@ -55,6 +55,11 @@ assert.equal(highTenor.classification, 'Tenor', 'Tenor reaching 460Hz with 115Hz
 const pureBaritone = classifyVoice(105, 390, 'male');
 assert.equal(pureBaritone.classification, 'Barítono', '105 - 390 Hz male must be Barítono');
 
+// Inverted minHz/maxHz safety check for male and female
+assert.equal(classifyVoice(340, 75, 'male').classification, 'Bajo', 'Inverted male Hz range 340..75 must normalize safely to Bajo');
+assert.equal(classifyVoice(523, 130, 'male').classification, 'Tenor', 'Inverted male Hz range 523..130 must normalize safely to Tenor');
+assert.equal(classifyVoice(1000, 250, 'female').classification, 'Soprano', 'Inverted female Hz range 1000..250 must normalize safely to Soprano');
+
 // 4. hzToNoteName verification
 console.log('Testing hzToNoteName...');
 assert.equal(hzToNoteName(130.81).fullName, 'Do3', '130.81 Hz must be Do3');

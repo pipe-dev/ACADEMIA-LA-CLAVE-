@@ -21,11 +21,12 @@ export function hzToNoteName(freq: number): { noteName: string; octave: number; 
 export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'female' = 'male'): VoiceClassification {
   const safeMin = Math.min(minHz || 110, maxHz || 440);
   const safeMax = Math.max(minHz || 110, maxHz || 440);
+  const resolvedMinHz = safeMin;
+  const resolvedMaxHz = safeMax;
+
   if (gender === 'female') {
-    const minHz = safeMin;
-    const maxHz = safeMax;
     // Canonical presets: Contralto (174-698 Hz), Mezzosoprano (220-880 Hz), Soprano (261-1046 Hz)
-    if (minHz >= 240 || (maxHz >= 900 && minHz >= 195)) {
+    if (resolvedMinHz >= 240 || (resolvedMaxHz >= 900 && resolvedMinHz >= 195)) {
       return {
         classification: 'Soprano',
         description: 'Voz femenina brillante y aguda, con gran capacidad en el registro superior.',
@@ -34,7 +35,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
           'Practica vocalizaciones ligadas sin tensionar el cuello.'
         ]
       };
-    } else if (minHz <= 195 && maxHz < 800) {
+    } else if (resolvedMinHz <= 195 && resolvedMaxHz < 800) {
       return {
         classification: 'Contralto',
         description: 'Voz femenina grave y profunda, de timbre oscuro, cálido y resonante.',
@@ -55,7 +56,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
     }
   } else {
     // Canonical presets: Bajo (82-330 Hz), Barítono (110-392 Hz), Tenor (130-523 Hz)
-    if ((minHz <= 96 && maxHz <= 360) || (minHz < 90 && maxHz < 420)) {
+    if ((resolvedMinHz <= 96 && resolvedMaxHz <= 360) || (resolvedMinHz < 90 && resolvedMaxHz < 420)) {
       return {
         classification: 'Bajo',
         description: 'Voz masculina muy grave con graves profundos y resonantes en registro inferior.',
@@ -64,7 +65,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
           'Cuida la hidratación constante para proteger los pliegues vocales.'
         ]
       };
-    } else if (minHz >= 120 || (maxHz >= 450 && minHz >= 105)) {
+    } else if (resolvedMinHz >= 120 || (resolvedMaxHz >= 450 && resolvedMinHz >= 105)) {
       return {
         classification: 'Tenor',
         description: 'Voz masculina aguda. Gran flexibilidad en tonos medios-altos y registro agudo.',

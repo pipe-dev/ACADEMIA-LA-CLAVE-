@@ -35,8 +35,7 @@ export function getJwtSecret(): string {
     return secret.trim();
   }
 
-  // Fallback seguro de 32 caracteres para evitar caídas fatales del Worker en caso de que la variable tarde en propagar
-  return 'afinapp_prod_fallback_secret_32chars_key_secure_2026!';
+  throw new Error('JWT_SECRET no esta configurado en las variables de entorno del servidor.');
 }
 
 // Helper to decode Base64URL to string

@@ -92,7 +92,7 @@ export class P2PDuelService {
 
     try {
       // Obtener oferta de la sala en D1
-      const roomRes = await fetch(`/api/duel/room?roomId=${roomId}`);
+      const roomRes = await fetch(`/api/duel/room?roomId=${encodeURIComponent(roomId)}`);
       if (!roomRes.ok) throw new Error('Sala no encontrada');
 
       const roomData = await roomRes.json();

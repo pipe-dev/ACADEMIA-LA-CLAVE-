@@ -39,6 +39,7 @@ class AudioService {
   private micSessionId: number = 0;
   private micPauseResumeTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private isPitchLoopRunning: boolean = false;
+  private pitchRafId: number | null = null;
   private unlockAudioEl: HTMLAudioElement | null = null;
   private isSilentUnlocked: boolean = false;
   public onMicPauseChange?: (isPaused: boolean) => void;
@@ -746,6 +747,11 @@ class AudioService {
     this.initCtx();
     let isCancelled = false;
     const timeoutIds: number[] = [];
+
+    if (frequencies.length === 0) {
+      if (onComplete) onComplete();
+      return () => {};
+    }
 
     frequencies.forEach((freq, idx) => {
       const tid = window.setTimeout(() => {
@@ -1737,7 +1743,7 @@ class AudioService {
         if (!this.micLowpassFilter) {
           this.micLowpassFilter = this.micCtx.createBiquadFilter();
           this.micLowpassFilter.type = 'lowpass';
-          this.micLowpassFilter.frequency.setValueAtTime(1100, this.micCtx.currentTime);
+          this.micLowpassFilter.frequency.setValueAtTime(1300, this.micCtx.currentTime);
           this.micLowpassFilter.Q.setValueAtTime(0.707, this.micCtx.currentTime);
         }
         if (!this.micPreampGain) {
@@ -1854,6 +1860,12 @@ class AudioService {
     this.isListening = false;
     this.isPausedForPlayback = false;
     this.wasListeningBeforeSuspend = false;
+    this.isPitchLoopRunning = false;
+    this.lastPitchCallback = null;
+    if (this.pitchRafId !== null) {
+      cancelAnimationFrame(this.pitchRafId);
+      this.pitchRafId = null;
+    }
 
     if (this.micPauseResumeTimeoutId) {
       clearTimeout(this.micPauseResumeTimeoutId);
@@ -1919,7 +1931,10 @@ class AudioService {
   private timeDomainBuffer: Float32Array = new Float32Array(2048);
   private autoCorrelateBuf: Float32Array = new Float32Array(2048);
 
-  private detectPitchLoop(callback: (pitchHz: number, volume: number) => void) {
+  private detectPitchLoop(callback?: (pitchHz: number, volume: number) => void) {
+    if (callback) {
+      this.lastPitchCallback = callback;
+    }
     if (this.isPitchLoopRunning) return;
     this.isPitchLoopRunning = true;
 
@@ -1927,6 +1942,7 @@ class AudioService {
       const activeCtx = this.micCtx || this.ctx;
       if (!this.isListening || !this.analyser || !activeCtx) {
         this.isPitchLoopRunning = false;
+        this.pitchRafId = null;
         return;
       }
 
@@ -1936,7 +1952,7 @@ class AudioService {
       }
 
       if (this.isPausedForPlayback) {
-        requestAnimationFrame(loop);
+        this.pitchRafId = requestAnimationFrame(loop);
         return;
       }
 
@@ -1962,13 +1978,16 @@ class AudioService {
         // Autocorrelation pitch detection
         const pitch = this.autoCorrelate(this.timeDomainBuffer, activeCtx.sampleRate);
 
-        callback(pitch, rms);
+        const activeCallback = this.lastPitchCallback || callback;
+        if (activeCallback) {
+          activeCallback(pitch, rms);
+        }
       }
 
-      requestAnimationFrame(loop);
+      this.pitchRafId = requestAnimationFrame(loop);
     };
 
-    requestAnimationFrame(loop);
+    this.pitchRafId = requestAnimationFrame(loop);
   }
 
   private autoCorrelate(buf: Float32Array, sampleRate: number): number {
@@ -2043,6 +2062,7 @@ class AudioService {
   private ambientLfo: OscillatorNode | null = null;
   private thunderTimer: any = null;
   private chordProgressionTimer: any = null;
+  private ambientStopTimer: ReturnType<typeof setTimeout> | null = null;
   private currentChordIndex: number = 0;
   private isAmbientOn: boolean = false;
 
@@ -2114,6 +2134,46 @@ class AudioService {
     }
   }
 
+  private cleanupAmbientNodes() {
+    if (this.ambientStopTimer) {
+      clearTimeout(this.ambientStopTimer);
+      this.ambientStopTimer = null;
+    }
+    if (this.ambientNoiseNode) {
+      try {
+        this.ambientNoiseNode.stop();
+        this.ambientNoiseNode.disconnect();
+      } catch {}
+      this.ambientNoiseNode = null;
+    }
+    if (this.ambientLfo) {
+      try {
+        this.ambientLfo.stop();
+        this.ambientLfo.disconnect();
+      } catch {}
+      this.ambientLfo = null;
+    }
+    this.ambientOscillators.forEach((osc) => {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {}
+    });
+    this.ambientOscillators = [];
+    this.padGainNodes.forEach((pg) => {
+      try {
+        pg.disconnect();
+      } catch {}
+    });
+    this.padGainNodes = [];
+    if (this.ambientGain) {
+      try {
+        this.ambientGain.disconnect();
+      } catch {}
+      this.ambientGain = null;
+    }
+  }
+
   /**
    * Start synthesized ambient nature soundscape (gentle breeze/rain, soft thunder & 432 Hz meditative pads)
    */
@@ -2122,6 +2182,9 @@ class AudioService {
     try {
       this.initCtx();
       if (!this.ctx) return;
+
+      // Cancela cualquier apagado diferido previo para no destruir los nodos recién creados
+      this.cleanupAmbientNodes();
 
       const now = this.ctx.currentTime;
       this.isAmbientOn = true;
@@ -2288,41 +2351,13 @@ class AudioService {
         const now = this.ctx.currentTime;
         this.ambientGain.gain.linearRampToValueAtTime(0.0001, now + 1.0); // smooth 1s fade out
 
-        setTimeout(() => {
-          try {
-            if (this.ambientNoiseNode) {
-              this.ambientNoiseNode.stop();
-              this.ambientNoiseNode.disconnect();
-              this.ambientNoiseNode = null;
-            }
-            if (this.ambientLfo) {
-              this.ambientLfo.stop();
-              this.ambientLfo.disconnect();
-              this.ambientLfo = null;
-            }
-            this.ambientOscillators.forEach((osc) => {
-              try {
-                osc.stop();
-                osc.disconnect();
-              } catch {
-                // Ignore
-              }
-            });
-            this.ambientOscillators = [];
-            this.padGainNodes.forEach((pg) => {
-              try {
-                pg.disconnect();
-              } catch {
-                // Ignore
-              }
-            });
-            this.padGainNodes = [];
-            if (this.ambientGain) {
-              this.ambientGain.disconnect();
-              this.ambientGain = null;
-            }
-          } catch {
-            // Ignore cleanup errors
+        if (this.ambientStopTimer) {
+          clearTimeout(this.ambientStopTimer);
+        }
+        this.ambientStopTimer = setTimeout(() => {
+          this.ambientStopTimer = null;
+          if (!this.isAmbientOn) {
+            this.cleanupAmbientNodes();
           }
         }, 1100);
       }

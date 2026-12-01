@@ -212,22 +212,24 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
   // Reaccion al alternar Recordarme (guiño de Amarillo + pop ASMR)
   const prevRememberRef = useRef(rememberChecked);
   useEffect(() => {
-    if (rememberChecked !== prevRememberRef.current) {
+    const prevRemember = prevRememberRef.current;
+    prevRememberRef.current = rememberChecked;
+    if (rememberChecked !== prevRemember) {
       playWinkPop();
       setWinkAmarillo(true);
       const t = setTimeout(() => setWinkAmarillo(false), 280);
       return () => clearTimeout(t);
     }
-    prevRememberRef.current = rememberChecked;
   }, [rememberChecked, playWinkPop]);
 
   // Reaccion al error de clave: sonido de error / glitch caricaturesco
   const prevErrorRef = useRef(false);
   useEffect(() => {
-    if (error && !prevErrorRef.current) {
+    const prevError = prevErrorRef.current;
+    prevErrorRef.current = !!error;
+    if (error && !prevError) {
       playErrorGlitch();
     }
-    prevErrorRef.current = !!error;
   }, [error, playErrorGlitch]);
 
   // Secuencia donde los personajes saltan de alegría al destapar el ojo
@@ -235,7 +237,9 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
   const prevRevealRef = useRef(reveal);
 
   useEffect(() => {
-    if (reveal && !prevRevealRef.current) {
+    const prevReveal = prevRevealRef.current;
+    prevRevealRef.current = reveal;
+    if (reveal && !prevReveal) {
       setIsHappyJumping(true);
       playHappyHop();
       const timer = setTimeout(() => {
@@ -243,7 +247,6 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
       }, 940);
       return () => clearTimeout(timer);
     }
-    prevRevealRef.current = reveal;
   }, [reveal, playHappyHop]);
 
   // Al destapar el ojo de la contraseña, primero saltan de alegria y luego ya se acercaban

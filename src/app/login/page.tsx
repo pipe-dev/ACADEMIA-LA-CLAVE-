@@ -62,15 +62,6 @@ export default function LoginPage() {
     setSplashActive(false);
   };
 
-  // Bloqueo estricto de scroll en móvil y escritorio: mantiene la pantalla 100% inmóvil
-  const lockScrollToTop = () => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo(0, 0);
-      document.body.scrollTop = 0;
-      document.documentElement.scrollTop = 0;
-    }
-  };
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -118,92 +109,16 @@ export default function LoginPage() {
       });
     }
 
-    const originalHtmlOverflow = document.documentElement.style.overflow;
     const originalHtmlOverscroll = document.documentElement.style.overscrollBehavior;
-    const originalHtmlTouchAction = document.documentElement.style.touchAction;
-    const originalHtmlHeight = document.documentElement.style.height;
-
-    const originalBodyOverflow = document.body.style.overflow;
-    const originalBodyPosition = document.body.style.position;
-    const originalBodyWidth = document.body.style.width;
-    const originalBodyHeight = document.body.style.height;
     const originalBodyOverscroll = document.body.style.overscrollBehavior;
-    const originalBodyTouchAction = document.body.style.touchAction;
 
-    document.documentElement.style.overflow = 'hidden';
-    document.documentElement.style.overscrollBehavior = 'none';
-    document.documentElement.style.touchAction = 'none';
-    document.documentElement.style.height = '100%';
-
-    document.body.style.overflow = 'hidden';
-    document.body.style.position = 'fixed';
-    document.body.style.width = '100%';
-    document.body.style.height = '100%';
-    document.body.style.overscrollBehavior = 'none';
-    document.body.style.touchAction = 'none';
-
-    const preventTouchMove = (e: TouchEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        return;
-      }
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-    };
-
-    const preventWheel = (e: WheelEvent) => {
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-    };
-
-    const preventScrollKeys = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-      if (isInput) return;
-      const scrollKeys = ['Space', 'PageUp', 'PageDown', 'End', 'Home', 'ArrowUp', 'ArrowDown'];
-      if (scrollKeys.includes(e.code) || scrollKeys.includes(e.key)) {
-        if (e.cancelable) {
-          e.preventDefault();
-        }
-      }
-    };
-
-    const handleScroll = () => {
-      if (window.scrollY !== 0 || window.scrollX !== 0) {
-        lockScrollToTop();
-      }
-    };
-
-    window.addEventListener('touchmove', preventTouchMove, { passive: false });
-    window.addEventListener('wheel', preventWheel, { passive: false });
-    window.addEventListener('keydown', preventScrollKeys);
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    window.visualViewport?.addEventListener('scroll', handleScroll);
-    window.visualViewport?.addEventListener('resize', handleScroll);
-
-    lockScrollToTop();
+    // Contener overscroll elástico sin bloquear scroll vertical en viewports pequeños o teclado móvil
+    document.documentElement.style.overscrollBehavior = 'contain';
+    document.body.style.overscrollBehavior = 'contain';
 
     return () => {
-      document.documentElement.style.overflow = originalHtmlOverflow;
       document.documentElement.style.overscrollBehavior = originalHtmlOverscroll;
-      document.documentElement.style.touchAction = originalHtmlTouchAction;
-      document.documentElement.style.height = originalHtmlHeight;
-
-      document.body.style.overflow = originalBodyOverflow;
-      document.body.style.position = originalBodyPosition;
-      document.body.style.width = originalBodyWidth;
-      document.body.style.height = originalBodyHeight;
       document.body.style.overscrollBehavior = originalBodyOverscroll;
-      document.body.style.touchAction = originalBodyTouchAction;
-
-      window.removeEventListener('touchmove', preventTouchMove);
-      window.removeEventListener('wheel', preventWheel);
-      window.removeEventListener('keydown', preventScrollKeys);
-      window.removeEventListener('scroll', handleScroll);
-      window.visualViewport?.removeEventListener('scroll', handleScroll);
-      window.visualViewport?.removeEventListener('resize', handleScroll);
     };
   }, [toast]);
 
@@ -218,7 +133,6 @@ export default function LoginPage() {
       setEyeInteracted(false);
     }
     if (field === 'password') setPasswordFocused(true);
-    requestAnimationFrame(lockScrollToTop);
   };
 
   const handleInputBlur = (field: 'email' | 'password') => {
@@ -228,7 +142,6 @@ export default function LoginPage() {
     blurTimeoutRef.current = setTimeout(() => {
       setIsFieldFocused(false);
     }, 120);
-    requestAnimationFrame(lockScrollToTop);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -314,6 +227,16 @@ export default function LoginPage() {
 
       try {
         if (data.user) {
+          const nextOwner = data.user.id ? String(data.user.id) : '';
+          const prevOwner = localStorage.getItem('laclave_sync_owner_user_id');
+          if (nextOwner && prevOwner && prevOwner !== nextOwner) {
+            const { clearAccountProgressStorage } = await import('@/utils/accountStorage');
+            clearAccountProgressStorage();
+          }
+          if (nextOwner) {
+            localStorage.setItem('laclave_sync_owner_user_id', nextOwner);
+          }
+
           localStorage.setItem('laclave_cached_session_user_v1', JSON.stringify(data.user));
           localStorage.setItem('laclave_profile_configured', 'true');
           const savedStats = localStorage.getItem('laclave_user_stats_v6');
@@ -361,8 +284,7 @@ export default function LoginPage() {
 
   return (
     <main
-      className="fixed inset-0 w-full h-[100dvh] flex flex-col items-center justify-start sm:justify-center p-2 sm:p-6 lg:p-8 select-none overflow-hidden overscroll-none touch-none relative"
-      style={{ touchAction: 'none', overscrollBehavior: 'none' }}
+      className="min-h-[100dvh] w-full flex flex-col items-center justify-start sm:justify-center p-2 sm:p-6 lg:p-8 select-none overflow-y-auto overflow-x-hidden overscroll-y-contain relative"
     >
       {/* Splash inicial de un solo color plano de la paleta con botón en contraste */}
       {splashActive && (
@@ -440,7 +362,7 @@ export default function LoginPage() {
         {/* ================================================== */}
         {/* LADO DERECHO: Formulario de Acceso con Glassmorfismo */}
         {/* ================================================== */}
-        <div className="min-w-0 relative flex flex-col justify-center px-4 py-4 sm:py-14 sm:px-14 bg-white/40 backdrop-blur-2xl backdrop-saturate-[80%] z-20 border-l border-white/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] overflow-hidden touch-none overscroll-none">
+        <div className="min-w-0 relative flex flex-col justify-center px-4 py-4 sm:py-14 sm:px-14 bg-white/40 backdrop-blur-2xl backdrop-saturate-[80%] z-20 border-l border-white/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] overflow-y-auto overscroll-contain">
           <div
             className={`max-w-[340px] sm:max-w-[360px] mx-auto w-full ${
               isFieldFocused ? 'space-y-2.5 sm:space-y-5' : 'space-y-4 sm:space-y-5'

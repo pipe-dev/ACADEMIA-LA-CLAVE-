@@ -244,7 +244,7 @@ export const Unit2CelebrationModal: React.FC<Unit2CelebrationModalProps> = ({
 
           <div
             className={`relative flex items-center justify-center py-4 cursor-grab active:cursor-grabbing touch-none select-none ${
-              isDroppingIn ? 'animate-glass-drop' : ''
+              isDroppingIn ? 'animate-glass-drop-in' : ''
             }`}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}

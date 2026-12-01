@@ -4,6 +4,7 @@ import { UserStats } from '../../types';
 import { ALL_50_SINGING_BADGES } from '../../data/badgesData';
 import { audioService } from '../../utils/audioService';
 import { shareUserAchievement, triggerHapticFeedback } from '../../utils/pwaFeatures';
+import { getLevelProgress } from '../../utils/levelHelper';
 import { logger } from '../../utils/logger';
 
 interface ProgresoLevelCardProps {
@@ -29,9 +30,8 @@ export const ProgresoLevelCard: React.FC<ProgresoLevelCardProps> = ({
     }
   };
 
-  const xpPercentage = userStats.maxXP > 0
-    ? Math.min(100, Math.round((userStats.xp / userStats.maxXP) * 100))
-    : 0;
+  const levelProgress = getLevelProgress(userStats.xp || 0);
+  const xpPercentage = levelProgress.percentage;
 
   return (
     <div className={`rounded-3xl p-5 shadow-[0_4px_20px_rgba(0,0,0,0.05)] space-y-3 transition-colors relative overflow-hidden ${
@@ -57,7 +57,7 @@ export const ProgresoLevelCard: React.FC<ProgresoLevelCardProps> = ({
           <span className={`font-heading font-bold text-sm ${
             zenMode ? 'text-[#e5b83b]' : 'text-[#2c2abc] dark:text-[#c0c1ff]'
           }`}>
-            {userStats.xp} / {userStats.maxXP}
+            {userStats.xp} / {levelProgress.nextLevelXP}
           </span>
           <span className="text-xs text-slate-400 font-bold block mb-2">XP</span>
           

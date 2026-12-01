@@ -1,31 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt, getJwtSecret } from '@/lib/jwt';
-import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
-import { checkRateLimit } from '@/lib/securityService';
-
-
-
-async function getAuthUser(request: NextRequest) {
-  const cookie = request.cookies.get('afinapp_session')?.value;
-  if (!cookie) return null;
-  const payload = await verifyJwt(cookie, getJwtSecret());
-  if (!payload || !payload.sub) return null;
-
-  // Always verify user exists and is not blocked or expired in DB
-  const user = (payload.userId ? await userDb.getUserById(payload.userId as string) : null) || await userDb.getUserByEmail(payload.sub);
-  if (!user) return null;
-
-  const statusInfo = computeUserEffectiveStatus(user);
-  if (statusInfo.isBlocked || statusInfo.isExpired) {
-    return null;
-  }
-
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-  };
-}
+import { getAuthUser } from '@/lib/authSession';
+import { userDb } from '@/lib/userDb';
+import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
+import { calculateLevelFromXP } from '@/utils/levelHelper';
 
 export async function GET(request: NextRequest) {
   try {
@@ -60,7 +37,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
     }
 
-    const rate = checkRateLimit(`progress_${user.id}`, 60, 60000);
+    const rate = await checkRateLimitDistributed(`progress_${user.id}`, 60, 60000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Demasiadas sincronizaciones seguidas. Operacion pausada brevemente.' },
@@ -82,6 +59,9 @@ export async function POST(request: NextRequest) {
       } catch {}
     }
 
+    if (targetName) {
+      targetName = sanitizeString(targetName, 80);
+    }
     if (targetName && targetName !== user.name) {
       await userDb.updateUser(user.id, { name: targetName }).catch(() => {});
     }
@@ -92,13 +72,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Datos de progreso exceden el limite maximo permitido.' }, { status: 413 });
     }
 
+    let parsedObj: unknown;
+    try {
+      parsedObj = JSON.parse(rawData);
+    } catch {
+      return NextResponse.json({ error: 'progressData JSON invalido.' }, { status: 400 });
+    }
+    if (!parsedObj || typeof parsedObj !== 'object' || Array.isArray(parsedObj)) {
+      return NextResponse.json({ error: 'progressData debe ser un objeto JSON valido.' }, { status: 400 });
+    }
+
+    const sanitizedXp =
+      typeof xp === 'number' && Number.isFinite(xp)
+        ? Math.min(1_000_000, Math.max(0, Math.round(xp)))
+        : 0;
+    const sanitizedStreak =
+      typeof streak === 'number' && Number.isFinite(streak)
+        ? Math.min(10_000, Math.max(0, Math.round(streak)))
+        : 0;
+    const computedLevel = calculateLevelFromXP(sanitizedXp).level;
+
     const saved = await userDb.saveUserProgress({
       userId: user.id,
       userEmail: user.email,
-      xp: typeof xp === 'number' ? xp : 0,
-      level: typeof level === 'number' ? level : 1,
-      streak: typeof streak === 'number' ? streak : 0,
-      progressData: typeof progressData === 'string' ? progressData : JSON.stringify(progressData || {}),
+      xp: sanitizedXp,
+      level: computedLevel,
+      streak: sanitizedStreak,
+      progressData: rawData,
     });
 
     return NextResponse.json({

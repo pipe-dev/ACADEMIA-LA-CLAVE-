@@ -1,29 +1,38 @@
 'use client';
 import React, { ErrorInfo, ReactNode } from 'react';
-import { RefreshCw, AlertTriangle, Copy, Check, Terminal } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Copy, Check, Terminal, RotateCcw, Trash2 } from 'lucide-react';
 import { logger, LogEntry } from '../utils/logger';
 
 interface Props {
   children: ReactNode;
 }
 
+type CopyStatus = 'idle' | 'copied' | 'unavailable';
+
 interface State {
   hasError: boolean;
   error: Error | null;
   errorInfo: ErrorInfo | null;
-  copied: boolean;
+  copyStatus: CopyStatus;
   showLogs: boolean;
   recentLogs: LogEntry[];
 }
 
+const TRANSIENT_UI_KEYS = [
+  'laclave_offline_queue_v1',
+  'laclave_last_session_check_v1',
+];
+
 export class ErrorBoundary extends React.Component<Props, State> {
+  private copyTimer: ReturnType<typeof setTimeout> | null = null;
+
   constructor(props: Props) {
     super(props);
     this.state = {
       hasError: false,
       error: null,
       errorInfo: null,
-      copied: false,
+      copyStatus: 'idle',
       showLogs: false,
       recentLogs: [],
     };
@@ -41,8 +50,58 @@ export class ErrorBoundary extends React.Component<Props, State> {
     });
   }
 
+  public componentWillUnmount() {
+    if (this.copyTimer) {
+      clearTimeout(this.copyTimer);
+      this.copyTimer = null;
+    }
+  }
+
+  private scheduleCopyReset() {
+    if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.copyTimer = setTimeout(() => {
+      this.setState({ copyStatus: 'idle' });
+      this.copyTimer = null;
+    }, 2500);
+  }
+
+  private handleSoftRetry = () => {
+    this.setState({
+      hasError: false,
+      error: null,
+      errorInfo: null,
+      copyStatus: 'idle',
+      showLogs: false,
+    });
+  };
+
   private handleReset = () => {
     // Proteger llaves sagradas de racha y estado de usuario
+    window.location.reload();
+  };
+
+  private handleClearTransientCacheAndReload = () => {
+    try {
+      // Limpiar únicamente llaves transitorias / UI manteniendo intactos racha, unidades y progreso
+      if (typeof window !== 'undefined') {
+        for (const key of TRANSIENT_UI_KEYS) {
+          localStorage.removeItem(key);
+        }
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('laclave_ui_cache_')) {
+            keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) {
+          localStorage.removeItem(k);
+        }
+        sessionStorage.clear();
+      }
+    } catch {
+      // Ignorar errores de almacenamiento restringido antes de recargar
+    }
     window.location.reload();
   };
 
@@ -57,11 +116,43 @@ Component Stack: ${this.state.errorInfo?.componentStack || 'N/A'}
 ${logger.exportLogsAsString()}`;
 
     try {
-      await navigator.clipboard.writeText(errorText);
-      this.setState({ copied: true });
-      setTimeout(() => this.setState({ copied: false }), 2500);
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(errorText);
+        this.setState({ copyStatus: 'copied' });
+        this.scheduleCopyReset();
+        return;
+      }
+
+      if (typeof document !== 'undefined') {
+        const textarea = document.createElement('textarea');
+        textarea.value = errorText;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (copied) {
+          this.setState({ copyStatus: 'copied' });
+          this.scheduleCopyReset();
+          return;
+        }
+      }
+
+      this.setState((prev) => ({
+        copyStatus: 'unavailable',
+        showLogs: true,
+        recentLogs: prev.recentLogs.length > 0 ? prev.recentLogs : logger.getLogs(),
+      }));
+      this.scheduleCopyReset();
     } catch {
-      console.log('Error copiando logs al portapapeles');
+      this.setState((prev) => ({
+        copyStatus: 'unavailable',
+        showLogs: true,
+        recentLogs: prev.recentLogs.length > 0 ? prev.recentLogs : logger.getLogs(),
+      }));
+      this.scheduleCopyReset();
     }
   };
 
@@ -109,10 +200,15 @@ ${logger.exportLogsAsString()}`;
                 onClick={this.handleCopyLogs}
                 className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all"
               >
-                {this.state.copied ? (
+                {this.state.copyStatus === 'copied' ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
                     <span className="text-emerald-400">¡Logs Copiados!</span>
+                  </>
+                ) : this.state.copyStatus === 'unavailable' ? (
+                  <>
+                    <Terminal className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-amber-300">Portapapeles no disponible</span>
                   </>
                 ) : (
                   <>
@@ -158,14 +254,35 @@ ${logger.exportLogsAsString()}`;
               </div>
             )}
 
-            {/* Action Button */}
-            <button
-              onClick={this.handleReset}
-              className="w-full py-3.5 px-4 bg-gradient-to-r from-indigo-600 via-indigo-500 to-amber-500 text-white font-heading font-black text-xs rounded-2xl shadow-lg cursor-pointer flex items-center justify-center gap-2 transition-all"
-            >
-              <RefreshCw className="w-4 h-4 animate-spin-slow" />
-              <span>Reiniciar Aplicación</span>
-            </button>
+            {/* Recovery Actions */}
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={this.handleSoftRetry}
+                  className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-heading font-bold text-xs rounded-2xl cursor-pointer flex items-center justify-center gap-2 transition-all"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Reintentar Vista</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleReset}
+                  className="w-full py-3 px-4 bg-gradient-to-r from-indigo-600 via-indigo-500 to-amber-500 text-white font-heading font-black text-xs rounded-2xl shadow-lg cursor-pointer flex items-center justify-center gap-2 transition-all"
+                >
+                  <RefreshCw className="w-4 h-4 animate-spin-slow" />
+                  <span>Recargar Aplicación</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={this.handleClearTransientCacheAndReload}
+                className="w-full py-2 px-3 text-[11px] font-semibold text-slate-400 hover:text-amber-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Si persiste, limpiar caché temporal (conserva tu progreso y racha)</span>
+              </button>
+            </div>
           </div>
         </div>
       );

@@ -36,6 +36,7 @@ export interface UserStats {
   lastLifeLostAt?: number | null;
   lifePurchaseCount?: number;
   hasUsedCourtesySong?: boolean;
+  streakFreezes?: number;
   level: number;
   levelTitle: string;
   xp: number;

@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { audioService } from '../../utils/audioService';
 import { BALLOON_COLOR_THEMES, BalloonColorTheme } from './lessonModalTypes';
 import { CheckCircle2, Zap, Play, Pause, RotateCcw } from 'lucide-react';
@@ -19,6 +19,21 @@ export const BalloonExerciseView: React.FC<BalloonExerciseViewProps> = ({
 
   const [balloonActive, setBalloonActive] = useState<boolean>(true);
   const [balloonTotalSecs, setBalloonTotalSecs] = useState<number>(0);
+  const totalSecsRef = useRef<number>(0);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+  const completionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (completionTimerRef.current) {
+        clearTimeout(completionTimerRef.current);
+        completionTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Compute exact balloon phase, remaining seconds, scale, and repetition number
   const currentBalloonState = useMemo(() => {
@@ -99,45 +114,49 @@ export const BalloonExerciseView: React.FC<BalloonExerciseViewProps> = ({
   const balloonCycles = currentBalloonState.completedCycles;
   const balloonScale = currentBalloonState.scale;
 
-  // Single timeline timer
+  // Single timeline timer (side effects stay outside state updaters)
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: NodeJS.Timeout | undefined;
     if (balloonActive) {
       const targetSecsLimit = isExamBalloon ? 24 : 40;
 
       interval = setInterval(() => {
-        setBalloonTotalSecs((prevSecs) => {
-          const nextSecs = prevSecs + 1;
+        const nextSecs = totalSecsRef.current + 1;
 
-          if (isExamBalloon) {
-            const timeInCycle = nextSecs % 12;
-            if (timeInCycle === 0 || timeInCycle === 4) {
-              audioService.playSoftDing();
-            }
-          } else {
-            const timeInCycle = nextSecs % 20;
-            if (timeInCycle === 0 || timeInCycle === 5 || timeInCycle === 10) {
-              audioService.playSoftDing();
-            }
+        if (isExamBalloon) {
+          const timeInCycle = nextSecs % 12;
+          if (timeInCycle === 0 || timeInCycle === 4) {
+            audioService.playSoftDing();
           }
-
-          if (nextSecs >= targetSecsLimit) {
-            setBalloonActive(false);
-            audioService.playLessonCompleteSound();
-            audioService.vibrate([40, 60, 40]);
-
-            setTimeout(() => {
-              onComplete();
-            }, 600);
-            return targetSecsLimit;
+        } else {
+          const timeInCycle = nextSecs % 20;
+          if (timeInCycle === 0 || timeInCycle === 5 || timeInCycle === 10) {
+            audioService.playSoftDing();
           }
+        }
 
-          return nextSecs;
-        });
+        if (nextSecs >= targetSecsLimit) {
+          totalSecsRef.current = targetSecsLimit;
+          setBalloonTotalSecs(targetSecsLimit);
+          setBalloonActive(false);
+          audioService.playLessonCompleteSound();
+          audioService.vibrate([40, 60, 40]);
+
+          if (completionTimerRef.current) clearTimeout(completionTimerRef.current);
+          completionTimerRef.current = setTimeout(() => {
+            onCompleteRef.current();
+          }, 600);
+          return;
+        }
+
+        totalSecsRef.current = nextSecs;
+        setBalloonTotalSecs(nextSecs);
       }, 1000);
     }
-    return () => clearInterval(interval);
-  }, [balloonActive, isExamBalloon, onComplete]);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [balloonActive, isExamBalloon]);
 
   return (
     <div className="space-y-4 text-center animate-fadeIn">
@@ -295,6 +314,7 @@ export const BalloonExerciseView: React.FC<BalloonExerciseViewProps> = ({
           onClick={() => {
             audioService.playClickSound();
             setBalloonActive(false);
+            totalSecsRef.current = 0;
             setBalloonTotalSecs(0);
           }}
           className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center press-effect shrink-0 cursor-pointer"

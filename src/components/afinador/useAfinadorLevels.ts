@@ -58,15 +58,28 @@ export function useAfinadorLevels({
   const [winStars, setWinStars] = useState<number>(3);
   const [winXp, setWinXp] = useState<number>(25);
   const [showEasyWinVideo, setShowEasyWinVideo] = useState<boolean>(false);
+  const levelTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearLevelTimers = useCallback(() => {
+    levelTimersRef.current.forEach(clearTimeout);
+    levelTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearLevelTimers();
+    };
+  }, [clearLevelTimers]);
 
   const [levelProgress, setLevelProgress] = useState<ProgressState>(() => {
-    const fallback: ProgressState = { Fácil: {}, Medio: {}, Difícil: {}, Maestro: {} };
+    const fallback: ProgressState = { Calentamiento: {}, Fácil: {}, Medio: {}, Difícil: {}, Maestro: {} };
     try {
       const saved = localStorage.getItem('laclave_tuner_progress_v2');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
           return {
+            Calentamiento: parsed['Calentamiento'] || {},
             Fácil: parsed['Fácil'] || {},
             Medio: parsed['Medio'] || {},
             Difícil: parsed['Difícil'] || {},
@@ -82,14 +95,17 @@ export function useAfinadorLevels({
   const challengeIndexRef = useRef(challengeIndex);
   const selectedDifficultyRef = useRef(selectedDifficulty);
   const currentLevelRef = useRef(currentLevel);
+  const userStatsRef = useRef(userStats);
 
   useEffect(() => { challengeNotesRef.current = challengeNotes; }, [challengeNotes]);
   useEffect(() => { challengeIndexRef.current = challengeIndex; }, [challengeIndex]);
   useEffect(() => { selectedDifficultyRef.current = selectedDifficulty; }, [selectedDifficulty]);
   useEffect(() => { currentLevelRef.current = currentLevel; }, [currentLevel]);
+  useEffect(() => { userStatsRef.current = userStats; }, [userStats]);
 
   const handleLevelVictory = useCallback(
     (calculatedScore = 100) => {
+      clearLevelTimers();
       onTuningStop();
       emitStreakEligibleAction();
       emitQuestEvent('LEVEL_COMPLETED', 1);
@@ -103,32 +119,28 @@ export function useAfinadorLevels({
       const activeDiff = selectedDifficultyRef.current;
       const activeLvl = currentLevelRef.current;
 
-      if (activeDiff !== 'Calentamiento') {
-        const challengeDiff = activeDiff as ChallengeDifficulty;
-        setLevelProgress(prev => {
-          const currentBest = prev[challengeDiff]?.[activeLvl] || 0;
-          const newProgress = {
-            ...prev,
-            [challengeDiff]: {
-              ...prev[challengeDiff],
-              [activeLvl]: Math.max(currentBest, starsEarned)
-            }
-          };
-          try {
-            localStorage.setItem('laclave_tuner_progress_v2', JSON.stringify(newProgress));
-          } catch {}
-          return newProgress;
-        });
-      }
+      setLevelProgress(prev => {
+        const currentBest = prev[activeDiff]?.[activeLvl] || 0;
+        const newProgress: ProgressState = {
+          ...prev,
+          [activeDiff]: {
+            ...prev[activeDiff],
+            [activeLvl]: Math.max(currentBest, starsEarned)
+          }
+        };
+        try {
+          localStorage.setItem('laclave_tuner_progress_v2', JSON.stringify(newProgress));
+        } catch {}
+        return newProgress;
+      });
 
       if (onUpdateStats) {
         onUpdateStats({
-          xp: (userStats.xp || 0) + xp,
-          lessonsCompleted: (userStats.lessonsCompleted || 0) + 1
+          xp: (userStatsRef.current.xp || 0) + xp,
         });
       }
     },
-    [onTuningStop, onUpdateStats, userStats.xp, userStats.lessonsCompleted]
+    [clearLevelTimers, onTuningStop, onUpdateStats]
   );
 
   const handleNoteCompletedInChallenge = useCallback(() => {
@@ -142,9 +154,16 @@ export function useAfinadorLevels({
     if (now - lastMatchTimeRef.current < 4500) {
       setComboCount(prev => {
         const next = prev + 1;
+        try {
+          const prevMax = parseInt(localStorage.getItem('laclave_tuner_max_combo') || '0', 10) || 0;
+          if (next > prevMax) {
+            localStorage.setItem('laclave_tuner_max_combo', String(next));
+          }
+        } catch {}
         if (next >= 3) {
           setShowComboAnimation(true);
-          setTimeout(() => setShowComboAnimation(false), 2000);
+          const comboTimer = setTimeout(() => setShowComboAnimation(false), 2000);
+          levelTimersRef.current.push(comboTimer);
         }
         return next;
       });
@@ -158,12 +177,13 @@ export function useAfinadorLevels({
       setChallengeIndex(nextIdx);
       challengeIndexRef.current = nextIdx;
       audioService.pauseMicrophoneForPlayback(2600);
-      setTimeout(() => {
+      const nextNoteTimer = setTimeout(() => {
         const nextNote = challengeNotesRef.current[nextIdx];
         if (nextNote) {
           voicePlayback.playVoiceNote(nextNote, gender, 1.5);
         }
       }, 500);
+      levelTimersRef.current.push(nextNoteTimer);
     } else {
       handleLevelVictory();
     }
@@ -233,27 +253,35 @@ export function useAfinadorLevels({
         notes = generateChallenge(noteCount, userNotePool);
       }
 
+      clearLevelTimers();
       setChallengeNotes(notes);
       challengeNotesRef.current = notes;
       onTuningStart();
-      audioService.pauseMicrophoneForPlayback(2400);
+      const playbackPauseMs =
+        diff === 'Difícil' && lvl % 3 === 0 && notes.length > 0
+          ? notes.length * 1400 + 600
+          : 2400;
+      audioService.pauseMicrophoneForPlayback(playbackPauseMs);
 
       if (diff === 'Difícil' && lvl % 3 === 0 && notes.length > 0) {
         notes.forEach((n, idx) => {
-          setTimeout(() => {
+          const noteTimer = setTimeout(() => {
             voicePlayback.playVoiceNote(n, gender, 1.2);
           }, idx * 1400);
+          levelTimersRef.current.push(noteTimer);
         });
-        setTimeout(() => {
+        const endCueTimer = setTimeout(() => {
           audioService.playSoftDing();
         }, notes.length * 1400 + 400);
+        levelTimersRef.current.push(endCueTimer);
       } else if (notes.length > 0) {
-        setTimeout(() => {
+        const introTimer = setTimeout(() => {
           voicePlayback.playVoiceNote(notes[0], gender, 1.8);
         }, 350);
+        levelTimersRef.current.push(introTimer);
       }
     },
-    [userStats.lives, onOpenRecoveryExam, setTunerMode, setDifficulty, resetTugOfWar, setIsLevelFailed, setGracePeriod, onTuningStop, userNotePool, onTuningStart, gender]
+    [clearLevelTimers, userStats.lives, onOpenRecoveryExam, setTunerMode, setDifficulty, resetTugOfWar, setIsLevelFailed, setGracePeriod, onTuningStop, userNotePool, onTuningStart, gender]
   );
 
   const handleNextLevel = useCallback(() => {

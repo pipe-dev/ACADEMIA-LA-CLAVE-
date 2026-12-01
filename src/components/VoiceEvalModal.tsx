@@ -208,8 +208,11 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
   // Tuner History Context state
   const [tunerHistory, setTunerHistory] = useState<TunerHistoryItem[]>([]);
   const pitchSamplesRef = useRef<PitchSample[]>([]);
+  const isMountedRef = useRef(true);
+  const processEvaluationRef = useRef<() => void>(() => {});
 
   useEffect(() => {
+    isMountedRef.current = true;
     audioService.playOpenSound();
 
     try {
@@ -221,6 +224,11 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
     } catch (e) {
       console.warn('Could not read tuner history for voice evaluation:', e);
     }
+
+    return () => {
+      isMountedRef.current = false;
+      audioService.stopMicrophone();
+    };
   }, []);
 
   const handleClose = () => {
@@ -236,6 +244,7 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
     setLiveVolume(0);
 
     const ok = await audioService.startMicrophone((pitchHz, vol) => {
+      if (!isMountedRef.current) return;
       setLivePitch(pitchHz);
       setLiveVolume(vol);
       if (pitchHz > 60 && vol > 0.008) {
@@ -246,6 +255,11 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
         });
       }
     });
+
+    if (!isMountedRef.current) {
+      if (ok) audioService.stopMicrophone();
+      return;
+    }
 
     if (!ok) {
       // Reintento silencioso en la siguiente acción
@@ -283,20 +297,20 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
   });
 
   useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (isRecording) {
-      interval = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev <= 1) {
-            audioService.stopMicrophone();
-            setIsRecording(false);
-            processEvaluationResult();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    if (!isRecording) return;
+    let remaining = 5;
+    const interval = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearInterval(interval);
+        setRecordingSeconds(0);
+        audioService.stopMicrophone();
+        setIsRecording(false);
+        processEvaluationRef.current();
+        return;
+      }
+      setRecordingSeconds(remaining);
+    }, 1000);
     return () => clearInterval(interval);
   }, [isRecording]);
 
@@ -315,6 +329,16 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
       emitStreakEligibleAction();
       audioService.playFrequency(587.33, 0.4);
 
+      try {
+        const earnedStars = evalResult.score >= 90 ? 3 : evalResult.score >= 75 ? 2 : 1;
+        const prevCount = parseInt(localStorage.getItem('laclave_voice_eval_completed_count') || '0', 10) || 0;
+        const prevStars = parseInt(localStorage.getItem('laclave_voice_eval_stars') || '0', 10) || 0;
+        localStorage.setItem('laclave_voice_eval_completed_count', String(prevCount + 1));
+        if (earnedStars > prevStars) {
+          localStorage.setItem('laclave_voice_eval_stars', String(earnedStars));
+        }
+      } catch {}
+
       if (evalResult.pitchAccuracy >= 75) {
         const vocalPitches = pitchSamplesRef.current
           .filter((s) => s.pitchHz >= 50 && s.pitchHz <= 1200 && s.volume >= 0.012)
@@ -322,7 +346,7 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
           .sort((a, b) => a - b);
         if (vocalPitches.length >= 10) {
           const medianSungHz = vocalPitches[Math.floor(vocalPitches.length / 2)];
-          const centsDiff = Math.abs(calculateCentsOff(medianSungHz, selectedTargetNote.frequency));
+          const centsDiff = Math.abs(calculateCentsOff(medianSungHz, selectedTargetNote.frequency, false));
           if (centsDiff <= 35) {
             checkAndExpandVocalRange(medianSungHz, selectedTargetNote.name, 'afinador');
           }
@@ -332,6 +356,10 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
 
     setResult(evalResult);
   };
+
+  useEffect(() => {
+    processEvaluationRef.current = processEvaluationResult;
+  });
 
   if (!isOpen && !isEmbeddedView) return null;
 

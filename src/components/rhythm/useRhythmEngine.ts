@@ -52,9 +52,10 @@ export function useRhythmEngine({
   const addFloating = (text: string, color: string, side: 'left' | 'right') => {
     const id = ++floatingIdRef.current;
     setFloatingTexts((prev) => [...prev.slice(-3), { id, text, color, side }]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       setFloatingTexts((prev) => prev.filter((t) => t.id !== id));
     }, 900);
+    timeoutsRef.current.push(timer);
   };
 
   const triggerBallJump = useCallback(
@@ -133,6 +134,7 @@ export function useRhythmEngine({
     setScore(0);
     setCombo(0);
     setFloatingTexts([]);
+    setActiveButton(null);
     userTapsRef.current = [];
     triggerBallJump('center');
 
@@ -165,7 +167,8 @@ export function useRhythmEngine({
           voicePlayback.playClap();
           setActiveButton('clap');
         }
-        setTimeout(() => setActiveButton(null), 120);
+        const activeResetTimer = setTimeout(() => setActiveButton(null), 120);
+        guideScheduleTimersRef.current.push(activeResetTimer);
       }, audioTime);
       guideScheduleTimersRef.current.push(hitTimer);
     });
@@ -195,6 +198,15 @@ export function useRhythmEngine({
         playPhaseStartTimeRef.current = Date.now();
         triggerBallJump('center');
         audioService.playSoftDing();
+
+        // Finaliza automáticamente cuando termina el compás del patrón + margen de gracia
+        const exerciseWindowMs = Math.max(patternBars * 4 * beatMs, maxPatternTime + beatMs) + 700;
+        if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = setTimeout(() => {
+          if (isRunningRef.current) {
+            finishExerciseRef.current();
+          }
+        }, exerciseWindowMs);
       }
 
       currentBeatRef.current++;
@@ -204,7 +216,7 @@ export function useRhythmEngine({
     };
 
     tickBeat();
-  }, [ballControls, beatMs, pattern, patternBars, triggerBallJump]);
+  }, [ballControls, beatMs, maxPatternTime, pattern, patternBars, triggerBallJump]);
 
   const finishExercise = useCallback(() => {
     isRunningRef.current = false;
@@ -216,6 +228,7 @@ export function useRhythmEngine({
 
     setPhase('results');
     setCountInNumber(null);
+    setActiveButton(null);
 
     const taps = userTapsRef.current;
     if (taps.length === 0) {
@@ -228,6 +241,10 @@ export function useRhythmEngine({
         scaleY: 1,
         transition: { duration: 0.3 },
       });
+      audioService.playSadDefeatSound();
+      if (onFail) {
+        onFail(0);
+      }
       return;
     }
 
@@ -240,7 +257,7 @@ export function useRhythmEngine({
       if (userTap.instrument === expected.instrument) {
         const devMs =
           userTap.deviationMs ??
-          Math.abs(userTap.time - Math.round(userTap.time / beatMs) * beatMs);
+          Math.abs(userTap.time - expected.time);
         let hitScore = 0;
         if (devMs <= 50) {
           hitScore = 100;
@@ -266,7 +283,8 @@ export function useRhythmEngine({
         scaleY: [1, 1.08, 0.96, 1],
         transition: { duration: 0.6, ease: 'easeInOut' },
       });
-      setTimeout(() => onSuccess(finalScore), 750);
+      const successTimer = setTimeout(() => onSuccess(finalScore), 750);
+      timeoutsRef.current.push(successTimer);
     } else {
       ballControls.start({
         x: 0,
@@ -281,9 +299,11 @@ export function useRhythmEngine({
         onFail(finalScore);
       }
     }
-  }, [ballControls, beatMs, onFail, onSuccess, pattern]);
+  }, [ballControls, onFail, onSuccess, pattern]);
 
-  finishExerciseRef.current = finishExercise;
+  useEffect(() => {
+    finishExerciseRef.current = finishExercise;
+  }, [finishExercise]);
 
   useEffect(() => {
     if (autoStart) {
@@ -314,13 +334,12 @@ export function useRhythmEngine({
       const now = Date.now();
       const tapTime = now - playPhaseStartTimeRef.current;
 
-      const nearestPulseIndex = Math.round(tapTime / beatMs);
-      const nearestPulseTime = nearestPulseIndex * beatMs;
-      const deviationMs = Math.abs(tapTime - nearestPulseTime);
-
       const currentTapIndex = userTapsRef.current.length;
       const expectedHit = pattern[currentTapIndex];
-      const isCorrectInstrument = expectedHit && instrument === expectedHit.instrument;
+      const nearestPulseIndex = Math.round(tapTime / beatMs);
+      const targetTime = expectedHit ? expectedHit.time : nearestPulseIndex * beatMs;
+      const deviationMs = Math.abs(tapTime - targetTime);
+      const isCorrectInstrument = Boolean(expectedHit && instrument === expectedHit.instrument);
 
       userTapsRef.current.push({
         time: tapTime,
@@ -350,8 +369,11 @@ export function useRhythmEngine({
       }
 
       if (userTapsRef.current.length === pattern.length) {
-        setTimeout(() => {
-          finishExerciseRef.current();
+        if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = setTimeout(() => {
+          if (isRunningRef.current) {
+            finishExerciseRef.current();
+          }
         }, 400);
       }
     },

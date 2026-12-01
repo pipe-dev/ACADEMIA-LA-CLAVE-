@@ -12,21 +12,24 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ show, onFinished }) => {
   const [animState, setAnimState] = useState<'idle' | 'enter' | 'exit'>('idle');
 
   useEffect(() => {
+    let finishTimer: ReturnType<typeof setTimeout> | null = null;
     if (show) {
       setAnimState('enter');
       audioService.playZenChimeSound();
 
-      // Hold transition for 2.2 seconds then exit smoothly
+      // Hold transition for 2 seconds then exit smoothly
       const timer = setTimeout(() => {
         setAnimState('exit');
-        const finishTimer = setTimeout(() => {
+        finishTimer = setTimeout(() => {
           setAnimState('idle');
           onFinished();
         }, 600);
-        return () => clearTimeout(finishTimer);
       }, 2000);
 
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        if (finishTimer) clearTimeout(finishTimer);
+      };
     } else {
       setAnimState('idle');
     }

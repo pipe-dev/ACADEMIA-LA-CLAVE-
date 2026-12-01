@@ -3,12 +3,14 @@ import React, { useState, useEffect } from 'react';
 import { UserStats } from '../types';
 import { audioService } from '../utils/audioService';
 import { calculateLifePrice, getTimeToNextLife, MAX_LIVES } from '../utils/livesEngine';
+import { MAX_STREAK_FREEZES, STREAK_FREEZE_PRICE } from '../utils/streakPrompt';
 import { X, Heart, Shield, Sparkles, Clock, Zap } from 'lucide-react';
 
 interface StoreModalProps {
   userStats: UserStats;
   onClose: () => void;
   onBuyLives: () => void;
+  onBuyStreakFreeze?: () => void;
   onOpenRecoveryExam?: () => void;
   zenMode?: boolean;
 }
@@ -17,6 +19,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
   userStats,
   onClose,
   onBuyLives,
+  onBuyStreakFreeze,
   onOpenRecoveryExam,
   zenMode = false
 }) => {
@@ -220,35 +223,52 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           )}
 
           {/* Item 3: Streak Freeze */}
-          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
-            zenMode
-              ? 'bg-[#22252a] border-[#2e3138]'
-              : 'bg-[#f8f9ff] dark:bg-[#0b1828] border-slate-200/80 dark:border-slate-800'
-          }`}>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-orange-500">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-heading font-bold text-xs text-[#0b1c30] dark:text-[#d3e4fe]">
-                  Protector de Racha
-                </h4>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Protege tu racha si pierdes un día
-                </p>
-              </div>
-            </div>
+          {(() => {
+            const activeFreezes = Math.min(MAX_STREAK_FREEZES, userStats.streakFreezes ?? 0);
+            const isMaxFreezes = activeFreezes >= MAX_STREAK_FREEZES;
+            const hasEnoughXp = (userStats.xp || 0) >= STREAK_FREEZE_PRICE;
+            return (
+              <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                zenMode
+                  ? 'bg-[#22252a] border-[#2e3138]'
+                  : 'bg-[#f8f9ff] dark:bg-[#0b1828] border-slate-200/80 dark:border-slate-800'
+              }`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-orange-500">
+                    <Shield className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-heading font-bold text-xs text-[#0b1c30] dark:text-[#d3e4fe]">
+                        Protector de Racha
+                      </h4>
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-[10px]">
+                        {activeFreezes}/{MAX_STREAK_FREEZES}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Protege tu racha automáticamente si faltas un día
+                    </p>
+                  </div>
+                </div>
 
-            <button
-              onClick={() => {
-                audioService.playClickSound();
-                alert('¡Protector de racha activado para tu siguiente práctica!');
-              }}
-              className="px-3.5 py-1.5 rounded-full bg-amber-500 text-white font-heading font-bold text-xs active:scale-95 transition-all cursor-pointer shadow-xs"
-            >
-              100 XP
-            </button>
-          </div>
+                <button
+                  onClick={() => {
+                    audioService.playClickSound();
+                    onBuyStreakFreeze?.();
+                  }}
+                  disabled={isMaxFreezes || !hasEnoughXp}
+                  className={`px-3.5 py-1.5 rounded-full font-heading font-bold text-xs transition-all shadow-xs whitespace-nowrap ${
+                    isMaxFreezes || !hasEnoughXp
+                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                      : 'bg-amber-500 text-white active:scale-95 cursor-pointer hover:bg-amber-600'
+                  }`}
+                >
+                  {isMaxFreezes ? 'Máximo' : `${STREAK_FREEZE_PRICE} XP`}
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
         <button

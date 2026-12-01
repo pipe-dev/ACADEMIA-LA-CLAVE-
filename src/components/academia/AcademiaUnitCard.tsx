@@ -39,7 +39,9 @@ export const AcademiaUnitCard: React.FC<AcademiaUnitCardProps> = ({
     : unit.nodes.some((n) => n.status !== 'locked');
 
   const isUnit4 = unit.id === 4;
-  const certUnlocked = isUnitUnlocked;
+  const certUnlocked =
+    isUnit4 &&
+    unit.nodes.some((n) => (n.id === 'u4-node33.5' || n.type === 'exam') && n.status === 'completed');
   const certificationOffset = -15;
 
   const offsets = [0, 45, -45, 0, 45, -45, 0, 45, -45, 0, 45, -45, 0, 45, -45];
