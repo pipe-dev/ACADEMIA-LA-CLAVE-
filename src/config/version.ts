@@ -3,8 +3,8 @@
  * Single source of truth for the app version and git commit hash.
  */
 
-export const APP_VERSION = 'v1.0.71';
-export const APP_COMMIT_FALLBACK = '78ad1b3';
+export const APP_VERSION = 'v1.0.72';
+export const APP_COMMIT_FALLBACK = '743e2f6';
 
 export interface AppBuildInfo {
   version: string;
