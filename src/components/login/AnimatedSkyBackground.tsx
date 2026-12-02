@@ -297,9 +297,12 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
         scale = Math.random() * 0.25 + 0.25;
       }
 
+      const minCloudY = height > 380 ? 96 : 24;
+      const cloudSpanY = Math.max(80, height * 0.85 - minCloudY);
+
       return {
         x: initialX !== undefined ? initialX : -300,
-        y: Math.random() * (height * 0.85),
+        y: minCloudY + Math.random() * cloudSpanY,
         scale,
         speed: (Math.random() * 0.4 + 0.3) * cloudSpeed,
         opacity: 1.0,
@@ -311,9 +314,11 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
 
     const createForegroundCloud = (initialX?: number): ForegroundCloud => {
       const colors = ['#ffffff', '#fffdf5', '#fef9c3'];
+      const minFgY = height > 380 ? 96 : 24;
+      const fgSpanY = Math.max(80, height * 0.8 - minFgY);
       return {
         x: initialX !== undefined ? initialX : -300 - Math.random() * 400,
-        y: Math.random() * (height * 0.8),
+        y: minFgY + Math.random() * fgSpanY,
         scale: Math.random() * 0.25 + 0.28,
         speed: (Math.random() * 0.35 + 0.35) * cloudSpeed,
         color: colors[Math.floor(Math.random() * colors.length)],
