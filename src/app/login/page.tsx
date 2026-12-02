@@ -284,7 +284,7 @@ export default function LoginPage() {
 
   return (
     <main
-      className="min-h-[100dvh] w-full flex flex-col items-center justify-start sm:justify-center p-2 sm:p-6 lg:p-8 select-none overflow-y-auto overflow-x-hidden overscroll-y-contain relative"
+      className="fixed inset-0 w-full h-[100dvh] select-none overflow-hidden overscroll-none"
     >
       {/* Splash inicial de un solo color plano de la paleta con botón en contraste */}
       {splashActive && (
@@ -315,8 +315,11 @@ export default function LoginPage() {
         randomizeDuration={true}
       />
 
-      {/* Velo atmosférico sutil */}
-      <div className="fixed inset-0 z-[1] bg-slate-950/15 backdrop-blur-[1px] pointer-events-none" />
+      {/* Velo atmosférico sutil sin blur de fondo */}
+      <div className="fixed inset-0 z-[1] bg-slate-950/15 pointer-events-none" />
+
+      {/* Contenedor desplazable interno para no disparar scroll-edge blur en el viewport raíz */}
+      <div className="relative z-10 w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain flex flex-col items-center justify-start sm:justify-center p-2 sm:p-6 lg:p-8">
 
       {/* Contenedor principal de la tarjeta flotante */}
       <div
@@ -562,6 +565,7 @@ export default function LoginPage() {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </main>
   );
