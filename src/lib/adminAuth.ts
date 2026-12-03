@@ -1,39 +1,28 @@
-import { NextRequest } from 'next/server';
-import { timingSafeEqualString } from './securityService';
-import { getD1EnvVar } from './d1Binding';
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  checkRateLimitDistributed,
+  getClientIp,
+  timingSafeEqualString,
+} from './securityService';
+import { getD1EnvVar, isProductionRuntime } from './d1Binding';
+
+const MIN_ADMIN_SECRET_LENGTH = 8;
+
+const ALLOWED_LOCAL_VIEWER_SCHEMES = new Set([
+  'file:',
+  'documents:',
+  'shareddocuments:',
+  'content:',
+  'capacitor:',
+  'ionic:',
+]);
 
 export function getAdminSecret(): string {
-  let secret = process.env.ADMIN_SECRET;
-
-  if (!secret) {
-    try {
-      const sym = Symbol.for('__cloudflare-context__');
-      const ctx = (globalThis as any)[sym];
-      if (ctx?.env?.ADMIN_SECRET) {
-        secret = ctx.env.ADMIN_SECRET;
-      }
-    } catch {}
+  const secret = (getD1EnvVar('ADMIN_SECRET') || '').trim();
+  if (secret.length < MIN_ADMIN_SECRET_LENGTH) {
+    return '';
   }
-
-  if (!secret) {
-    try {
-      // @ts-ignore
-      const { getCloudflareContext } = require('@opennextjs/cloudflare');
-      const ctx = getCloudflareContext();
-      if (ctx?.env?.ADMIN_SECRET) {
-        secret = ctx.env.ADMIN_SECRET;
-      }
-    } catch {}
-  }
-
-  if (!secret) {
-    const g = globalThis as any;
-    if (g?.ADMIN_SECRET) {
-      secret = g.ADMIN_SECRET;
-    }
-  }
-
-  return (secret || '').trim();
+  return secret;
 }
 
 export function verifyAdminRequest(request: NextRequest): boolean {
@@ -49,13 +38,83 @@ export function verifyAdminRequest(request: NextRequest): boolean {
 
   const authHeader = request.headers.get('authorization');
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.replace('Bearer ', '').trim();
+    const token = authHeader.slice('Bearer '.length).trim();
     if (timingSafeEqualString(token, secret)) {
       return true;
     }
   }
 
   return false;
+}
+
+export interface AdminAuthOptions {
+  scope?: string;
+  maxRequests?: number;
+  windowMs?: number;
+}
+
+/**
+ * Enforces distributed rate limiting before constant-time secret verification and
+ * applies a strict failed-attempt lockout to block brute-force guesses on ADMIN_SECRET.
+ */
+export async function requireAdminAuth(
+  request: NextRequest,
+  options: AdminAuthOptions = {}
+): Promise<NextResponse | null> {
+  const corsHeaders = getCorsHeaders(request);
+  const scope = options.scope || 'general';
+  const maxRequests = options.maxRequests ?? 60;
+  const windowMs = options.windowMs ?? 60_000;
+  const clientIp = getClientIp(request.headers);
+
+  const generalLimit = await checkRateLimitDistributed(
+    `admin_req_${scope}_${clientIp}`,
+    maxRequests,
+    windowMs
+  );
+  if (!generalLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Demasiadas peticiones administrativas. Intenta mas tarde.' },
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders,
+          'Retry-After': String(Math.max(1, Math.ceil(generalLimit.resetMs / 1000))),
+        },
+      }
+    );
+  }
+
+  const secret = getAdminSecret();
+  if (!secret) {
+    return NextResponse.json(
+      { error: 'ADMIN_SECRET no esta configurado correctamente en el servidor.' },
+      { status: 503, headers: corsHeaders }
+    );
+  }
+
+  if (!verifyAdminRequest(request)) {
+    const failLimit = await checkRateLimitDistributed(`admin_fail_${clientIp}`, 10, 300_000);
+    if (!failLimit.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos fallidos. Acceso temporalmente bloqueado.' },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            'Retry-After': String(Math.max(1, Math.ceil(failLimit.resetMs / 1000))),
+          },
+        }
+      );
+    }
+
+    return NextResponse.json(
+      { error: 'No autorizado. Master Key invalida o faltante.' },
+      { status: 401, headers: corsHeaders }
+    );
+  }
+
+  return null;
 }
 
 function isAllowedCredentialedAdminOrigin(origin: string, request?: NextRequest | Request): boolean {
@@ -76,18 +135,27 @@ function isAllowedCredentialedAdminOrigin(origin: string, request?: NextRequest 
     return true;
   }
 
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  if (!isProductionRuntime()) {
+    return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  }
+
+  return false;
 }
 
 /**
- * Decoupled local admin portals (e.g. iOS Documents by Readdle, Safari file://)
- * execute fetches with Origin "null" or non-HTTP local app schemes without cookies.
+ * Decoupled local admin portals (iOS Documents by Readdle, Safari file://)
+ * execute fetches with Origin "null" or allowlisted viewer schemes without cookies.
  */
 function isLocalAdminViewerOrigin(origin: string): boolean {
   if (origin === 'null') {
     return true;
   }
-  return /^[a-z][a-z0-9+.-]*:/i.test(origin) && !/^https?:/i.test(origin);
+  const colonIdx = origin.indexOf(':');
+  if (colonIdx <= 0) {
+    return false;
+  }
+  const scheme = origin.slice(0, colonIdx + 1).toLowerCase();
+  return ALLOWED_LOCAL_VIEWER_SCHEMES.has(scheme);
 }
 
 export function getCorsHeaders(request?: NextRequest | Request): Record<string, string> {

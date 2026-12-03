@@ -12,7 +12,6 @@ export interface SessionUser {
 const STORAGE_KEY_USER = 'laclave_cached_session_user_v1';
 const STORAGE_KEY_LAST_CHECK = 'laclave_last_session_check_v1';
 const STORAGE_KEY_SERVER_TIME = 'laclave_last_server_time_v1';
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 export function useSessionGuard() {
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(() => {

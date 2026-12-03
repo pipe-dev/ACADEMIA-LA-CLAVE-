@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { audioService } from '../../utils/audioService';
 import { registerServiceWorker } from '../../utils/offlineSync';
 import { usePwaInstall } from '../../utils/usePwaInstall';

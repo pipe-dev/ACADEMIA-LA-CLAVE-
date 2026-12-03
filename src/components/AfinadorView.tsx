@@ -6,6 +6,7 @@ import {
   voicePlayback,
   generateUserNotePool,
   getComfortableChromaticNotes,
+  getBlackKeyPositions,
   ChromaticNoteButtonInfo
 } from '../utils/voicePlaybackService';
 import {
@@ -185,13 +186,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
   const { allNotes, naturalNotes, sharpNotes, availableOctaves, currentOctave } = chromaticData;
 
   const blackKeyPositions = useMemo(
-    () => [
-      { note: sharpNotes[0], left: '14.2857%' },
-      { note: sharpNotes[1], left: '28.5714%' },
-      { note: sharpNotes[2], left: '57.1428%' },
-      { note: sharpNotes[3], left: '71.4285%' },
-      { note: sharpNotes[4], left: '85.7142%' }
-    ],
+    () => getBlackKeyPositions(sharpNotes),
     [sharpNotes]
   );
 

@@ -6,12 +6,8 @@ import confetti from 'canvas-confetti';
 import { audioService } from '../utils/audioService';
 import { triggerHapticFeedback } from '../utils/pwaFeatures';
 import {
-  getLocalCalendarDate,
-  getYesterdayCalendarDate,
   isStreakLitToday,
   claimDailyStreakAtomic,
-  STREAK_CLAIMED_KEY,
-  LEGACY_STREAK_KEY
 } from '../utils/streakPrompt';
 
 interface StreakFlameViewProps {

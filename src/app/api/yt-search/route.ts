@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
 
 
@@ -126,6 +128,16 @@ async function searchHtmlScraper(query: string) {
 }
 
 export async function GET(request: Request) {
+  const authUser = await getAuthUser(request);
+  if (!authUser) {
+    return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+  }
+
+  const rate = await checkRateLimitDistributed(`yt_search_${authUser.id}`, 60, 60000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
   const rawQuery = (searchParams.get('q') || "").trim();
   const query = rawQuery.slice(0, 200).replace(/[<>'"]/g, '').trim();
@@ -150,7 +162,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json((videos || []).slice(0, 12), {
       headers: {
-        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400'
+        'Cache-Control': 'private, no-store'
       }
     });
   } catch (error) {

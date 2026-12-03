@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { Mic, ArrowLeft, AlertCircle, RefreshCw } from 'lucide-react';
+import { Mic, ArrowLeft } from 'lucide-react';
 import { audioService } from '../utils/audioService';
 import { voicePlayback } from '../utils/voicePlaybackService';
 import { calculateRawCentsOff } from '../utils/pitchUtils';

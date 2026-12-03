@@ -10,7 +10,6 @@ import {
   playBladeSwoosh,
   playDrumRollBuildup,
   playGoldenCrashFanfare,
-  playDullBounce,
   setRhythmAudioMuted,
 } from './unit3-rhythm/rhythmAudio';
 
@@ -136,7 +135,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
       const now = performance.now() + startDelayMs;
       const halfFlightTime = beatIntervalMs;
 
-      const { canvasWidth, canvasHeight, drumCenterY, drumRadiusY, drumSurfaceY } = getDrumGeometry();
+      const { canvasWidth, canvasHeight, drumCenterY, drumRadiusY } = getDrumGeometry();
 
       let startX = canvasWidth * 0.5;
       let depthOffset = 0;

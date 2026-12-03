@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { Volume2, Sparkles, Music } from 'lucide-react';
-import { ChromaticNoteButtonInfo, getOctaveIndicator } from '../../utils/voicePlaybackService';
+import { ChromaticNoteButtonInfo, getOctaveIndicator, getBlackKeyPositions } from '../../utils/voicePlaybackService';
 import { SavedVocalRangeData } from './stabilityTypes';
 
 export interface StabilitySetupViewProps {
@@ -38,13 +38,7 @@ export const StabilitySetupView: React.FC<StabilitySetupViewProps> = ({
 }) => {
   // 5 Black Keys layout for standard 12-semitone chromatic piano
   const blackKeyPositions = useMemo(
-    () => [
-      { note: sharpNotes[0], left: '14.2857%' }, // DO#
-      { note: sharpNotes[1], left: '28.5714%' }, // RE#
-      { note: sharpNotes[2], left: '57.1428%' }, // FA#
-      { note: sharpNotes[3], left: '71.4285%' }, // SOL#
-      { note: sharpNotes[4], left: '85.7142%' }  // LA#
-    ],
+    () => getBlackKeyPositions(sharpNotes),
     [sharpNotes]
   );
 

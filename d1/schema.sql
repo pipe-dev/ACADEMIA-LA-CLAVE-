@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL,
   notes TEXT DEFAULT '',
   role TEXT NOT NULL DEFAULT 'student', -- 'student' | 'admin'
-  last_login_at TEXT
+  last_login_at TEXT,
+  token_version INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -102,3 +103,12 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count INTEGER NOT NULL DEFAULT 1,
   expires_at INTEGER NOT NULL
 );
+
+-- 8. Vinculacion segura 1:1 de cuenta con codigo de cantante social
+CREATE TABLE IF NOT EXISTS user_singer_codes (
+  user_id TEXT PRIMARY KEY,
+  singer_code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_singer_codes_code ON user_singer_codes(singer_code);

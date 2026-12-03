@@ -28,23 +28,35 @@ async function runSecurityTests() {
   }
   console.log('✅ getAdminSecret fail-closed tests passed');
 
-  // 3. Test getJwtSecret production enforcement
+  // 3. Test getJwtSecret fail-closed enforcement (production and development)
   const savedJwtSecret = process.env.JWT_SECRET;
   const savedNodeEnv = process.env.NODE_ENV;
 
   (process.env as any).NODE_ENV = 'production';
   delete process.env.JWT_SECRET;
-  assert.throws(() => getJwtSecret(), /JWT_SECRET environment variable is missing in production/, 'Must throw in production if JWT_SECRET missing');
+  assert.throws(
+    () => getJwtSecret(),
+    /JWT_SECRET no esta configurado en las variables de entorno del servidor\./,
+    'Must throw in production if JWT_SECRET missing'
+  );
 
   (process.env as any).NODE_ENV = 'development';
-  const devSecret = getJwtSecret();
-  assert.ok(devSecret.length >= 32, 'Dev secret must be at least 32 characters long');
+  assert.throws(
+    () => getJwtSecret(),
+    /JWT_SECRET no esta configurado en las variables de entorno del servidor\./,
+    'Must fail closed even in development if JWT_SECRET is unset'
+  );
+
+  process.env.JWT_SECRET = 'configured_jwt_secret_for_tests_32chars';
+  assert.strictEqual(getJwtSecret(), 'configured_jwt_secret_for_tests_32chars', 'Must return trimmed JWT_SECRET when set');
 
   if (savedJwtSecret !== undefined) {
     process.env.JWT_SECRET = savedJwtSecret;
+  } else {
+    delete process.env.JWT_SECRET;
   }
   (process.env as any).NODE_ENV = savedNodeEnv;
-  console.log('✅ getJwtSecret production enforcement tests passed');
+  console.log('✅ getJwtSecret fail-closed enforcement tests passed');
 
   // 4. Test YouTube videoId regex
   const videoIdRegex = /^[a-zA-Z0-9_-]{11}$/;

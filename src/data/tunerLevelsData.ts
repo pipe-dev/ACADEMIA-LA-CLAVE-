@@ -401,15 +401,6 @@ export function getRhythmChallengeConfig(
   };
 }
 
-export const completionPhrases = [
-  '¡Perfecto!',
-  '¡Bien hecho!',
-  '¡En la nota!',
-  '¡Sigue así!',
-  '¡Increíble!',
-  '¡Excelente afinación!'
-];
-
 /**
  * Randomly select `count` notes strictly from the user's vocal range pool,
  * sorted by frequency ascending.

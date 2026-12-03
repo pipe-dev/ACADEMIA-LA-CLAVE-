@@ -20,7 +20,7 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
 }) => {
   const handleOpenNewTab = () => {
     audioService.playClickSound();
-    window.open(window.location.href, '_blank');
+    window.open(window.location.href, '_blank', 'noopener,noreferrer');
   };
 
   const handleClose = () => {

@@ -1,7 +1,25 @@
 import { NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
 import { d1Db } from '@/lib/d1Client';
+import { userDb } from '@/lib/userDb';
 import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
+import { getLevelTitle } from '@/utils/levelHelper';
+
+function sanitizeAvatarUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return undefined;
+  if (/^\/avatars\/[a-z0-9._-]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+      return parsed.toString();
+    }
+  } catch {}
+  return undefined;
+}
 
 export async function POST(req: Request) {
   try {
@@ -15,25 +33,42 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
     }
 
-    const body = await req.json();
-    const rawCode = typeof body.code === 'string' ? body.code.trim().toUpperCase().slice(0, 32) : '';
-    const cleanName = sanitizeString(body.name || authUser.name, 80);
-    if (!rawCode || !cleanName) {
-      return NextResponse.json({ error: 'code y name son requeridos' }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Cuerpo JSON invalido.' }, { status: 400 });
     }
 
+    const rawCode = typeof body.code === 'string' ? body.code.trim().toUpperCase().slice(0, 32) : '';
+    const ownership = await d1Db.getOrClaimUserSingerCode(authUser.id, rawCode);
+    if (!ownership.ok) {
+      return NextResponse.json({ error: ownership.error }, { status: 403 });
+    }
+
+    const cleanName = sanitizeString(authUser.name || body.name, 80) || 'Cantante';
     const clampInt = (v: unknown, min: number, max: number, fallback?: number) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
+    // Derive core progression metrics from authenticated server-side user_progress
+    // and preserve accumulated social/duel XP without clobbering downward.
+    const [dbProgress, existingSinger] = await Promise.all([
+      userDb.getUserProgress(authUser.id).catch(() => null),
+      d1Db.getSinger(ownership.code).catch(() => null),
+    ]);
+    const serverLevel = dbProgress?.level ? Math.min(20, Math.max(1, dbProgress.level)) : 1;
+    const serverXp = dbProgress?.xp ? Math.min(1_000_000, Math.max(0, dbProgress.xp)) : 0;
+    const serverStreak = dbProgress?.streak ? Math.min(10_000, Math.max(0, dbProgress.streak)) : 0;
+    const preservedWeeklyXp = Math.max(serverXp, existingSinger?.xp_this_week ?? 0);
+    const preservedTotalXp = Math.max(serverXp, existingSinger?.total_xp ?? 0);
+
     const singer = await d1Db.upsertSinger({
-      code: rawCode,
+      code: ownership.code,
       name: cleanName,
-      avatar_url: typeof body.avatarUrl === 'string' && body.avatarUrl.length <= 512 ? body.avatarUrl : undefined,
-      level: clampInt(body.level, 1, 20),
-      level_title: body.levelTitle ? sanitizeString(body.levelTitle, 60) : undefined,
-      streak: clampInt(body.streak, 0, 10000),
-      xp_this_week: clampInt(body.xpThisWeek, 0, 1000000),
-      total_xp: clampInt(body.totalXp, 0, 1000000),
+      avatar_url: sanitizeAvatarUrl(body.avatarUrl),
+      level: serverLevel,
+      level_title: getLevelTitle(serverLevel),
+      streak: serverStreak,
+      xp_this_week: preservedWeeklyXp,
+      total_xp: preservedTotalXp,
       vocal_range: body.vocalRange ? sanitizeString(body.vocalRange, 80) : undefined,
       status_text: body.statusText ? sanitizeString(body.statusText, 120) : undefined,
       stability_score: clampInt(body.stabilityScore, 0, 100),

@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Activity, ShieldCheck, TrendingUp, Sparkles } from 'lucide-react';
+import { Activity, ShieldCheck, TrendingUp } from 'lucide-react';
 import { calculateCentsOff } from '../utils/pitchUtils';
 
 interface PitchStabilityChartProps {

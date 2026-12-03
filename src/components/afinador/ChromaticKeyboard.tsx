@@ -49,6 +49,21 @@ export const ChromaticKeyboard: React.FC<ChromaticKeyboardProps> = ({
     ('octaveArrow' in activeTargetNote && activeTargetNote.octaveArrow !== undefined)
       ? activeTargetNote.octaveArrow
       : getOctaveIndicator(activeTargetNote.octave, gender);
+  const isLevelMode = tunerMode === 'niveles';
+  const notesMatch = (a: { midi?: number | null; name: string }, b: { midi?: number | null; name: string }) =>
+    a.midi != null && b.midi != null ? a.midi === b.midi : a.name.toUpperCase() === b.name.toUpperCase();
+
+  const getKeyChallengeState = (note: ChromaticNoteButtonInfo) => {
+    const isInChallenge = isLevelMode && challengeNotes.some(cn => notesMatch(cn, note));
+    const isCurrentTarget = isLevelMode ? notesMatch(activeTargetNote, note) : notesMatch(selectedNote, note);
+    const isCompleted =
+      isLevelMode &&
+      challengeNotes.some(
+        (cn, idx) => completedChallengeNotes.has(idx) && notesMatch(cn, note) && idx < challengeIndex
+      );
+    const isUnused = isLevelMode && !isInChallenge;
+    return { isInChallenge, isCurrentTarget, isCompleted, isUnused };
+  };
   return (
     <div
       id="tour-tuner-reference"
@@ -106,28 +121,7 @@ export const ChromaticKeyboard: React.FC<ChromaticKeyboardProps> = ({
         {/* 7 White Keys Container */}
         <div className="flex gap-1 sm:gap-1.5 w-full h-20 sm:h-22">
           {naturalNotes.map((note) => {
-            const isLevelMode = tunerMode === 'niveles';
-            const isInChallenge =
-              isLevelMode &&
-              challengeNotes.some(
-                cn => (cn.midi != null && note.midi != null ? cn.midi === note.midi : cn.name.toUpperCase() === note.name.toUpperCase())
-              );
-            const isCurrentTarget = isLevelMode
-              ? (activeTargetNote.midi != null && note.midi != null
-                  ? activeTargetNote.midi === note.midi
-                  : activeTargetNote.name.toUpperCase() === note.name.toUpperCase())
-              : (selectedNote.midi != null && note.midi != null
-                  ? selectedNote.midi === note.midi
-                  : selectedNote.name.toUpperCase() === note.name.toUpperCase());
-            const isCompleted =
-              isLevelMode &&
-              challengeNotes.some(
-                (cn, idx) =>
-                  completedChallengeNotes.has(idx) &&
-                  (cn.midi != null && note.midi != null ? cn.midi === note.midi : cn.name.toUpperCase() === note.name.toUpperCase()) &&
-                  idx < challengeIndex
-              );
-            const isUnused = isLevelMode && !isInChallenge;
+            const { isInChallenge, isCurrentTarget, isCompleted, isUnused } = getKeyChallengeState(note);
 
             return (
               <motion.button
@@ -238,28 +232,7 @@ export const ChromaticKeyboard: React.FC<ChromaticKeyboardProps> = ({
         {/* 5 Black Keys (Overlapping) */}
         {blackKeyPositions.map(({ note, left }) => {
           if (!note) return null;
-          const isLevelMode = tunerMode === 'niveles';
-          const isInChallenge =
-            isLevelMode &&
-            challengeNotes.some(
-              cn => (cn.midi != null && note.midi != null ? cn.midi === note.midi : cn.name.toUpperCase() === note.name.toUpperCase())
-            );
-          const isCurrentTarget = isLevelMode
-            ? (activeTargetNote.midi != null && note.midi != null
-                ? activeTargetNote.midi === note.midi
-                : activeTargetNote.name.toUpperCase() === note.name.toUpperCase())
-            : (selectedNote.midi != null && note.midi != null
-                ? selectedNote.midi === note.midi
-                : selectedNote.name.toUpperCase() === note.name.toUpperCase());
-          const isCompleted =
-            isLevelMode &&
-            challengeNotes.some(
-              (cn, idx) =>
-                completedChallengeNotes.has(idx) &&
-                (cn.midi != null && note.midi != null ? cn.midi === note.midi : cn.name.toUpperCase() === note.name.toUpperCase()) &&
-                idx < challengeIndex
-            );
-          const isUnused = isLevelMode && !isInChallenge;
+          const { isInChallenge, isCurrentTarget, isCompleted, isUnused } = getKeyChallengeState(note);
 
           return (
             <motion.button

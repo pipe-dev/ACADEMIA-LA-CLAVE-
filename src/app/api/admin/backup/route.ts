@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminRequest, getCorsHeaders } from '@/lib/adminAuth';
-import { executeD1Query, isD1Configured } from '@/lib/d1Binding';
+import { requireAdminAuth, getCorsHeaders } from '@/lib/adminAuth';
+import { executeD1Query, isD1Configured, isProductionRuntime } from '@/lib/d1Binding';
 import fs from 'fs';
 import path from 'path';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE_PATH = path.join(DATA_DIR, 'afinapp_db.json');
+const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+const MAX_COLLECTION_ITEMS = 10000;
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
+}
 
 async function queryOptionalTable(sql: string): Promise<any[]> {
   try {
@@ -34,19 +42,18 @@ export async function OPTIONS(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
-  }
+  const authError = await requireAdminAuth(request, { scope: 'admin_backup_get', maxRequests: 10, windowMs: 60000 });
+  if (authError) return authError;
 
   try {
     if (isD1Configured()) {
-      const [users, progress, singers, friendships, duelRecords, duelRooms] = await Promise.all([
+      const [users, progress, singers, friendships, duelRecords, userSingerCodes] = await Promise.all([
         executeD1Query('SELECT * FROM users ORDER BY created_at DESC'),
         queryOptionalTable('SELECT * FROM user_progress ORDER BY updated_at DESC'),
         queryOptionalTable('SELECT * FROM singers ORDER BY total_xp DESC'),
         queryOptionalTable('SELECT * FROM friendships'),
         queryOptionalTable('SELECT * FROM duel_records ORDER BY created_at DESC'),
-        queryOptionalTable('SELECT * FROM duel_rooms ORDER BY created_at DESC'),
+        queryOptionalTable('SELECT * FROM user_singer_codes'),
       ]);
 
       return NextResponse.json({
@@ -59,9 +66,16 @@ export async function GET(request: NextRequest) {
           singers,
           friendships,
           duel_records: duelRecords,
-          duel_rooms: duelRooms,
+          user_singer_codes: userSingerCodes,
         },
       }, { headers: getCorsHeaders(request) });
+    }
+
+    if (isProductionRuntime()) {
+      return NextResponse.json(
+        { error: 'Cloudflare D1 no esta configurado en produccion.' },
+        { status: 503, headers: getCorsHeaders(request) }
+      );
     }
 
     if (!fs.existsSync(DB_FILE_PATH)) {
@@ -78,27 +92,68 @@ export async function GET(request: NextRequest) {
       backup: data,
     }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
+    console.error('[admin/backup GET] Error:', err);
     return NextResponse.json(
-      { error: err?.message || 'Error al generar copia de seguridad.' },
+      { error: 'Error al generar copia de seguridad.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }
 
 export async function POST(request: NextRequest) {
-  if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
-  }
+  const authError = await requireAdminAuth(request, { scope: 'admin_backup_post', maxRequests: 10, windowMs: 60000 });
+  if (authError) return authError;
 
   try {
-    const body = await request.json();
-    const backupData = body.backup || body;
-
-    if (!backupData || !Array.isArray(backupData.users)) {
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > MAX_BACKUP_BYTES) {
       return NextResponse.json(
-        { error: 'Archivo de copia de seguridad invalido. Falta lista de usuarios.' },
+        { error: 'El archivo de respaldo excede el limite maximo de 5 MB.' },
+        { status: 413, headers: getCorsHeaders(request) }
+      );
+    }
+
+    const rawBodyText = await request.text();
+    if (Buffer.byteLength(rawBodyText, 'utf8') > MAX_BACKUP_BYTES) {
+      return NextResponse.json(
+        { error: 'El archivo de respaldo excede el limite maximo de 5 MB.' },
+        { status: 413, headers: getCorsHeaders(request) }
+      );
+    }
+
+    let body: any = null;
+    try {
+      body = JSON.parse(rawBodyText);
+    } catch {
+      return NextResponse.json(
+        { error: 'Cuerpo JSON invalido en archivo de respaldo.' },
         { status: 400, headers: getCorsHeaders(request) }
       );
+    }
+
+    const backupData = body && typeof body === 'object' ? (body.backup || body) : null;
+
+    if (!backupData || !Array.isArray(backupData.users) || backupData.users.length > MAX_COLLECTION_ITEMS) {
+      return NextResponse.json(
+        { error: 'Archivo de copia de seguridad invalido o fuera de rango.' },
+        { status: 400, headers: getCorsHeaders(request) }
+      );
+    }
+
+    for (const collection of [
+      backupData.progress,
+      backupData.singers,
+      backupData.friendships,
+      backupData.duel_records,
+      backupData.duels,
+      backupData.user_singer_codes,
+    ]) {
+      if (Array.isArray(collection) && collection.length > MAX_COLLECTION_ITEMS) {
+        return NextResponse.json(
+          { error: `Una coleccion excede el limite maximo de ${MAX_COLLECTION_ITEMS} registros.` },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
     }
 
     if (isD1Configured()) {
@@ -151,9 +206,9 @@ export async function POST(request: NextRequest) {
             [
               String(p.user_id),
               String(p.user_email).toLowerCase(),
-              Number(p.xp || 0),
-              Number(p.level || 1),
-              Number(p.streak || 0),
+              clampInt(p.xp, 0, 1_000_000, 0),
+              clampInt(p.level, 1, 20, 1),
+              clampInt(p.streak, 0, 10_000, 0),
               typeof p.progress_data === 'string' ? p.progress_data : JSON.stringify(p.progress_data || {}),
               String(p.updated_at || new Date().toISOString()),
             ]
@@ -187,17 +242,17 @@ export async function POST(request: NextRequest) {
               String(s.code).toUpperCase(),
               String(s.name),
               String(s.avatar_url || '/avatars/avatar-soprano.svg'),
-              Number(s.level || 1),
+              clampInt(s.level, 1, 20, 1),
               String(s.level_title || 'Cantante Principiante'),
-              Number(s.streak || 0),
-              Number(s.xp_this_week || 0),
-              Number(s.total_xp || 0),
+              clampInt(s.streak, 0, 10_000, 0),
+              clampInt(s.xp_this_week, 0, 1_000_000, 0),
+              clampInt(s.total_xp, 0, 10_000_000, 0),
               String(s.vocal_range || 'Rango Vocal por Evaluar'),
               String(s.status_text || ''),
-              Number(s.stability_score ?? 85),
-              Number(s.lessons_completed ?? 0),
-              Number(s.practice_minutes ?? 0),
-              Number(s.badges_count ?? 0),
+              clampInt(s.stability_score, 0, 100, 85),
+              clampInt(s.lessons_completed, 0, 10_000, 0),
+              clampInt(s.practice_minutes, 0, 1_000_000, 0),
+              clampInt(s.badges_count, 0, 50, 0),
               String(s.last_active_at || new Date().toISOString()),
               String(s.created_at || new Date().toISOString()),
             ]
@@ -236,12 +291,42 @@ export async function POST(request: NextRequest) {
               String(d.challenger_code).toUpperCase(),
               String(d.opponent_code).toUpperCase(),
               String(d.target_note || 'C4'),
-              Number(d.challenger_score || 0),
-              Number(d.opponent_score || 0),
+              clampInt(d.challenger_score, 0, 10_000, 0),
+              clampInt(d.opponent_score, 0, 10_000, 0),
               String(d.winner_code || d.challenger_code).toUpperCase(),
-              Number(d.xp_awarded || 0),
+              clampInt(d.xp_awarded, 0, 1_000, 0),
               String(d.created_at || new Date().toISOString()),
             ]
+          );
+        });
+      }
+
+      const singerCodeEntries: Array<{ user_id: string; singer_code: string; created_at: any }> = Array.isArray(
+        backupData.user_singer_codes
+      )
+        ? backupData.user_singer_codes
+        : backupData.userSingerCodes && typeof backupData.userSingerCodes === 'object'
+          ? Object.entries(backupData.userSingerCodes).map(([user_id, singer_code]) => ({
+              user_id,
+              singer_code: String(singer_code),
+              created_at: Date.now(),
+            }))
+          : [];
+      if (singerCodeEntries.length > 0) {
+        await executeD1Query(
+          `CREATE TABLE IF NOT EXISTS user_singer_codes (
+             user_id TEXT PRIMARY KEY,
+             singer_code TEXT NOT NULL UNIQUE,
+             created_at INTEGER NOT NULL
+           )`
+        );
+        const validMappings = singerCodeEntries.filter((m) => m?.user_id && m?.singer_code);
+        await runChunked(validMappings, 10, async (m) => {
+          await executeD1Query(
+            `INSERT INTO user_singer_codes (user_id, singer_code, created_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET singer_code = excluded.singer_code`,
+            [String(m.user_id), String(m.singer_code).toUpperCase(), m.created_at ?? Date.now()]
           );
         });
       }
@@ -253,6 +338,13 @@ export async function POST(request: NextRequest) {
         usersCount: restoredUsers,
         progressCount: restoredProgress,
       }, { headers: getCorsHeaders(request) });
+    }
+
+    if (isProductionRuntime()) {
+      return NextResponse.json(
+        { error: 'Cloudflare D1 no esta configurado en produccion.' },
+        { status: 503, headers: getCorsHeaders(request) }
+      );
     }
 
     if (!fs.existsSync(DATA_DIR)) {
@@ -268,8 +360,9 @@ export async function POST(request: NextRequest) {
       usersCount: backupData.users.length,
     }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
+    console.error('[admin/backup POST] Error:', err);
     return NextResponse.json(
-      { error: err?.message || 'Error al restaurar copia de seguridad.' },
+      { error: 'Error al restaurar copia de seguridad.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }

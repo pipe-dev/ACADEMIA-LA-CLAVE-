@@ -6,6 +6,7 @@ import { calculateCentsOff } from '../../utils/pitchUtils';
 import {
   getComfortableChromaticNotes,
   generateUserNotePool,
+  getStoredVoiceGender,
   voicePlayback,
   ChromaticNoteButtonInfo
 } from '../../utils/voicePlaybackService';
@@ -36,18 +37,10 @@ export function useStabilityEngine({
     return null;
   };
 
-  const getInitialGender = (): 'masculino' | 'femenino' => {
-    try {
-      const saved = localStorage.getItem('laclave_voice_gender');
-      if (saved === 'masculino' || saved === 'femenino') return saved;
-    } catch {}
-    return 'femenino';
-  };
-
   const [effectiveRangeData, setEffectiveRangeData] = useState<SavedVocalRangeData | null>(
     getInitialRangeState
   );
-  const [gender, setGender] = useState<'masculino' | 'femenino'>(getInitialGender);
+  const [gender, setGender] = useState<'masculino' | 'femenino'>(() => getStoredVoiceGender('femenino'));
   const [selectedOctave, setSelectedOctave] = useState<number | null>(null);
 
   // Sync vocal range when opened
@@ -57,10 +50,7 @@ export function useStabilityEngine({
       const savedRange = localStorage.getItem('laclave_vocal_range_saved');
       if (savedRange) setEffectiveRangeData(JSON.parse(savedRange));
     } catch {}
-    try {
-      const savedGender = localStorage.getItem('laclave_voice_gender');
-      if (savedGender === 'masculino' || savedGender === 'femenino') setGender(savedGender);
-    } catch {}
+    setGender(getStoredVoiceGender('femenino'));
   }, [isOpen, isEmbeddedView]);
 
   // Preload real vocal recordings
@@ -90,7 +80,7 @@ export function useStabilityEngine({
   // Selected note initialization
   const [selectedNote, setSelectedNote] = useState<ChromaticNoteButtonInfo>(() => {
     const range = getInitialRangeState();
-    const voiceGender = getInitialGender();
+    const voiceGender = getStoredVoiceGender('femenino');
     const chrom = getComfortableChromaticNotes(range, voiceGender);
     const pool = generateUserNotePool(range, voiceGender);
     const pick = (n: ChromaticNoteButtonInfo) => pool.some(p => p.midi === n.midi);

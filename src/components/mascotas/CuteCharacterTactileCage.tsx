@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useCallback, useRef} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   JellyPhysicsConfig,
   useTactileJellyPhysics,
@@ -22,6 +22,26 @@ export const TactileWaveContext = React.createContext<TactileWaveState>({
 });
 
 export const useTactileWave = () => React.useContext(TactileWaveContext);
+
+const TYPING_GESTURES = ['smile', 'small', 'flat'] as const;
+
+export function useRandomTypingGesture(typing: boolean) {
+  const [gesture, setGesture] = useState('');
+
+  useEffect(() => {
+    if (!typing) {
+      setGesture('');
+      return;
+    }
+    const timer = setTimeout(
+      () => setGesture(TYPING_GESTURES[Math.floor(Math.random() * TYPING_GESTURES.length)]),
+      500 + Math.random() * 900
+    );
+    return () => clearTimeout(timer);
+  }, [typing]);
+
+  return [gesture, setGesture] as const;
+}
 
 export interface CuteCharacterTactileCageProps {
   children: React.ReactNode;

@@ -1,35 +1,12 @@
+import { getD1EnvVar } from './d1Binding';
+
 /**
  * Native Web Crypto API JWT implementation for Edge compatibility.
  * Avoids heavy node-specific libraries.
  */
 
 export function getJwtSecret(): string {
-  let secret = process.env.JWT_SECRET;
-  if (!secret) {
-    try {
-      const sym = Symbol.for('__cloudflare-context__');
-      const ctx = (globalThis as any)[sym];
-      if (ctx?.env?.JWT_SECRET) {
-        secret = ctx.env.JWT_SECRET;
-      }
-    } catch {}
-  }
-  if (!secret) {
-    try {
-      // @ts-ignore
-      const { getCloudflareContext } = require('@opennextjs/cloudflare');
-      const ctx = getCloudflareContext();
-      if (ctx?.env?.JWT_SECRET) {
-        secret = ctx.env.JWT_SECRET;
-      }
-    } catch {}
-  }
-  if (!secret) {
-    const g = globalThis as any;
-    if (g?.JWT_SECRET) {
-      secret = g.JWT_SECRET;
-    }
-  }
+  const secret = getD1EnvVar('JWT_SECRET');
 
   if (secret && secret.trim().length > 0) {
     return secret.trim();
@@ -38,49 +15,76 @@ export function getJwtSecret(): string {
   throw new Error('JWT_SECRET no esta configurado en las variables de entorno del servidor.');
 }
 
-// Helper to decode Base64URL to string
-function base64UrlDecode(str: string): string {
+function base64UrlDecodeBytes(str: string): Uint8Array {
   let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
   while (base64.length % 4) {
     base64 += '=';
   }
-  if (typeof window !== 'undefined' && window.atob) {
-    return window.atob(base64);
+  if (typeof atob === 'function') {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
   }
-  return Buffer.from(base64, 'base64').toString('binary');
+  return new Uint8Array(Buffer.from(base64, 'base64'));
 }
 
-// Helper to encode string to Base64URL
-function base64UrlEncode(str: string): string {
-  let base64;
-  if (typeof window !== 'undefined' && window.btoa) {
-    base64 = window.btoa(str);
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let base64: string;
+  if (typeof btoa === 'function') {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    base64 = btoa(binary);
   } else {
-    base64 = Buffer.from(str, 'binary').toString('base64');
+    base64 = Buffer.from(bytes).toString('base64');
   }
   return base64.replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-// Helper to convert ArrayBuffer/Uint8Array to binary string
-function arrayBufferToBinaryString(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+function base64UrlEncodeUtf8(str: string): string {
+  return base64UrlEncodeBytes(new TextEncoder().encode(str));
+}
+
+function base64UrlDecodeUtf8(str: string): string {
+  return new TextDecoder('utf-8', { fatal: false }).decode(base64UrlDecodeBytes(str));
+}
+
+export async function timingSafeEqualAsync(a: string, b: string): Promise<boolean> {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const encoder = new TextEncoder();
+  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+  const hmacKey = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const [sigA, sigB] = await Promise.all([
+    crypto.subtle.sign('HMAC', hmacKey, encoder.encode(a)),
+    crypto.subtle.sign('HMAC', hmacKey, encoder.encode(b)),
+  ]);
+  const bytesA = new Uint8Array(sigA);
+  const bytesB = new Uint8Array(sigB);
+  if (bytesA.length !== bytesB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i++) {
+    diff |= bytesA[i] ^ bytesB[i];
   }
-  return binary;
+  return diff === 0;
 }
 
 export async function signJwt(payload: any, secret: string): Promise<string> {
   const header = { alg: 'HS256', typ: 'JWT' };
   const encoder = new TextEncoder();
-  
-  const headerJson = JSON.stringify(header);
-  const payloadJson = JSON.stringify(payload);
-  
-  // Convert JSON to binary string first (to handle UTF-8/unicode properly)
-  const headerBin = base64UrlEncode(headerJson);
-  const payloadBin = base64UrlEncode(payloadJson);
+
+  const headerBin = base64UrlEncodeUtf8(JSON.stringify(header));
+  const payloadBin = base64UrlEncodeUtf8(JSON.stringify(payload));
 
   const keyData = encoder.encode(secret);
   const key = await crypto.subtle.importKey(
@@ -93,8 +97,7 @@ export async function signJwt(payload: any, secret: string): Promise<string> {
 
   const data = encoder.encode(`${headerBin}.${payloadBin}`);
   const signatureBuffer = await crypto.subtle.sign('HMAC', key, data);
-  const signatureBin = arrayBufferToBinaryString(signatureBuffer);
-  const signature = base64UrlEncode(signatureBin);
+  const signature = base64UrlEncodeBytes(new Uint8Array(signatureBuffer));
 
   return `${headerBin}.${payloadBin}.${signature}`;
 }
@@ -115,26 +118,26 @@ export async function verifyJwt(token: string, secret: string): Promise<any | nu
       ['verify']
     );
 
-    const signatureBin = base64UrlDecode(signatureB64);
-    const signatureBytes = new Uint8Array(signatureBin.length);
-    for (let i = 0; i < signatureBin.length; i++) {
-      signatureBytes[i] = signatureBin.charCodeAt(i);
-    }
-
+    const signatureBytes = base64UrlDecodeBytes(signatureB64);
     const data = encoder.encode(`${headerB64}.${payloadB64}`);
-    const isValid = await crypto.subtle.verify('HMAC', key, signatureBytes, data);
+    const isValid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      signatureBytes.buffer.slice(signatureBytes.byteOffset, signatureBytes.byteOffset + signatureBytes.byteLength) as ArrayBuffer,
+      data
+    );
 
     if (!isValid) return null;
 
-    const payloadJson = base64UrlDecode(payloadB64);
+    const payloadJson = base64UrlDecodeUtf8(payloadB64);
     const payload = JSON.parse(payloadJson);
-    
+
     // Check expiration
     if (payload.exp && Date.now() >= payload.exp * 1000) {
       return null;
     }
     return payload;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

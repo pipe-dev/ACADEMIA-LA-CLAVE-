@@ -15,7 +15,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Cuerpo JSON invalido.' }, { status: 400 });
+    }
     const rawCodes: unknown[] = Array.isArray(body.codes) ? body.codes : [];
     const codes = rawCodes
       .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)

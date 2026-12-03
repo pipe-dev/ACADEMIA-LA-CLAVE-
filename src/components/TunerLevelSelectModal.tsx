@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { Star, Lock, X, Flame, Trophy, Play, Music, Drum, Brain } from 'lucide-react';
+import { Star, Lock, X, Trophy, Music, Drum, Brain } from 'lucide-react';
 import { Difficulty, ChallengeDifficulty, difficultySettings, difficultyLevels, ProgressState } from '../data/tunerLevelsData';
 import { audioService } from '../utils/audioService';
 

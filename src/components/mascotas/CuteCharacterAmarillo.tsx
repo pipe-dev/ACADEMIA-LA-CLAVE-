@@ -2,7 +2,7 @@
 
 import React from 'react';
 import styles from './CuteCharacterAmarillo.module.css';
-import {useTactileWave} from './CuteCharacterTactileCage';
+import {useTactileWave, useRandomTypingGesture} from './CuteCharacterTactileCage';
 
 export const CuteCharacterAmarillo: React.FC<{
   typing?: boolean;
@@ -11,25 +11,12 @@ export const CuteCharacterAmarillo: React.FC<{
   blink?: boolean;
   wink?: boolean;
 }> = ({ typing = false, shy = false, error = false, blink = false, wink = false }) => {
-  const [gesture, setGesture] = React.useState('');
+  const [gesture] = useRandomTypingGesture(typing);
   const [peeking, setPeeking] = React.useState(false);
-  const G = ['smile', 'small', 'flat'];
 
   // Sujeto y jalo hacia arriba: la jaula tactil reporta estiramiento activo
   const {isInteracting, stretch: jellyStretch} = useTactileWave();
   const pulled = isInteracting && jellyStretch > 0.06;
-
-  React.useEffect(() => {
-    if (!typing) {
-      setGesture('');
-      return;
-    }
-    const t = setTimeout(
-      () => setGesture(G[Math.floor(Math.random() * G.length)]),
-      500 + Math.random() * 900
-    );
-    return () => clearTimeout(t);
-  }, [typing]);
 
   React.useEffect(() => {
     if (!shy) {

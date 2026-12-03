@@ -3,7 +3,7 @@
 
 'use client';
 import React from 'react';
-import { Volume2, User, Mic, Flame, Zap, Radio, Trophy, Music, Drum, Activity } from 'lucide-react';
+import { Volume2, User, Flame, Zap, Radio, Trophy, Music, Drum, Activity } from 'lucide-react';
 import { SOLFEGE_NOTES } from '../../data/academyData';
 import { SolfegeNote } from '../../types';
 import { DuelMode, DuelType } from './dueloTypes';

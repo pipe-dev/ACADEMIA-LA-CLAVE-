@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Trophy, Target, CheckCircle2, Award, Sparkles, X, Zap, Heart, AlertCircle } from 'lucide-react';
+import { Trophy, Target, Award, X, Zap, Heart, AlertCircle } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../utils/audioService';
 

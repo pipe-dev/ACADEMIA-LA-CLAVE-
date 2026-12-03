@@ -1,8 +1,20 @@
 import { NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/authSession';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
 export async function GET(request: Request) {
+  const authUser = await getAuthUser(request);
+  if (!authUser) {
+    return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+  }
+
+  const rate = await checkRateLimitDistributed(`itunes_search_${authUser.id}`, 60, 60000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
-  const query = (searchParams.get('q') || "").trim();
+  const query = (searchParams.get('q') || "").trim().slice(0, 150);
 
   if (!query) {
     return NextResponse.json({ error: "Missing query" }, { status: 400 });
@@ -28,8 +40,7 @@ export async function GET(request: Request) {
 
         return NextResponse.json(tracks, {
           headers: {
-            'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=86400',
-            'Access-Control-Allow-Origin': '*'
+            'Cache-Control': 'private, no-store',
           }
         });
       }
@@ -64,8 +75,7 @@ export async function GET(request: Request) {
 
         return NextResponse.json(tracks, {
           headers: {
-            'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=86400',
-            'Access-Control-Allow-Origin': '*'
+            'Cache-Control': 'private, no-store',
           }
         });
       }
@@ -74,5 +84,5 @@ export async function GET(request: Request) {
     console.warn('[song-search] Error en iTunes:', itunesErr);
   }
 
-  return NextResponse.json([], { headers: { 'Access-Control-Allow-Origin': '*' } });
+  return NextResponse.json([], { headers: { 'Cache-Control': 'private, no-store' } });
 }

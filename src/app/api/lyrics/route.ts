@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import https from 'https';
+import { getAuthUser } from '@/lib/authSession';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 
 
 
@@ -23,17 +24,27 @@ function isDistinctiveTitle(title: string): boolean {
 }
 
 export async function GET(request: Request) {
+  const authUser = await getAuthUser(request);
+  if (!authUser) {
+    return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+  }
+
+  const rate = await checkRateLimitDistributed(`lyrics_${authUser.id}`, 60, 60000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
-  const q = searchParams.get('q');
-  const track_name = searchParams.get('track_name') || searchParams.get('title');
-  const artist_name = searchParams.get('artist_name') || searchParams.get('artist');
+  const q = searchParams.get('q')?.slice(0, 150) || null;
+  const track_name = (searchParams.get('track_name') || searchParams.get('title'))?.slice(0, 150) || null;
+  const artist_name = (searchParams.get('artist_name') || searchParams.get('artist'))?.slice(0, 150) || null;
   
   if (!q && !track_name) {
     return NextResponse.json({ error: "Missing query or track_name" }, { status: 400 });
   }
 
   const cacheHeaders = {
-    'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800'
+    'Cache-Control': 'private, no-store'
   };
 
   const cleanTitle = cleanName(track_name || q || '');
@@ -52,26 +63,7 @@ export async function GET(request: Request) {
       });
       const data = await res.text();
       return { status: res.status, data };
-    } catch (err: any) {
-      if (typeof https !== 'undefined' && typeof https.get === 'function') {
-        try {
-          return await new Promise((resolve) => {
-            const req = https.get(url, {
-              timeout: 4500,
-              headers: {
-                'User-Agent': LRCLIB_USER_AGENT,
-                ...headers
-              }
-            }, (res) => {
-              let data = '';
-              res.on('data', (chunk) => data += chunk);
-              res.on('end', () => resolve({ status: res.statusCode || 500, data }));
-            });
-            req.on('error', () => resolve({ status: 500, data: '' }));
-            req.on('timeout', () => { req.destroy(); resolve({ status: 408, data: '' }); });
-          });
-        } catch {}
-      }
+    } catch {
       return { status: 500, data: '' };
     }
   };
@@ -251,7 +243,7 @@ export async function GET(request: Request) {
             }
           }
 
-          if (hitPath) {
+          if (typeof hitPath === 'string' && hitPath.startsWith('/') && !hitPath.startsWith('//')) {
             const songPageRes = await fetchData(`https://genius.com${hitPath}`, {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
             });
@@ -299,6 +291,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "No lyrics found globally" }, { status: 404 });
   } catch (error: any) {
     console.error("Lyrics API proxy error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Error interno al buscar letras." }, { status: 500 });
   }
 }

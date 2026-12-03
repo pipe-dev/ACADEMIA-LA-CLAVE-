@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { Mic, Sparkles, Volume2, ShieldCheck, ChevronRight, UserCheck } from 'lucide-react';
 import { audioService } from '../utils/audioService';
 

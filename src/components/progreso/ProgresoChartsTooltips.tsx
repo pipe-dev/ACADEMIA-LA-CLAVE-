@@ -1,4 +1,3 @@
-import React from 'react';
 import { Clock, CheckCircle2, Flame, Music, Award } from 'lucide-react';
 
 export const getBadgeIcon = (iconName: string, unlocked: boolean) => {

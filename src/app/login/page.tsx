@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { CuteCharactersStatic } from '@/components/mascotas/CuteCharactersStatic';
@@ -35,7 +34,6 @@ export default function LoginPage() {
     whatsappUrl?: string;
   } | null>(null);
 
-  const router = useRouter();
   const { toast } = useToast();
 
   const REGISTRATION_WHATSAPP_URL = `https://wa.me/573006269056?text=${encodeURIComponent(

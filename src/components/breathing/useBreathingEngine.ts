@@ -6,7 +6,6 @@ import confetti from 'canvas-confetti';
 import { emitStreakEligibleAction } from '../../utils/streakPrompt';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
 import {
-  BreathingTechnique,
   BREATHING_TECHNIQUES,
   BalloonColor
 } from './breathingTypes';

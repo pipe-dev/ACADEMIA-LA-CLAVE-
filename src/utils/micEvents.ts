@@ -28,18 +28,6 @@ export function emitMicActive(active: boolean): void {
   }
 }
 
-export function resetMicActiveGlobal(): void {
-  activeCount = 0;
-  listeners.forEach(fn => {
-    try { fn(false); } catch {}
-  });
-  if (typeof window !== 'undefined') {
-    try {
-      window.dispatchEvent(new CustomEvent('laclave_mic_active', { detail: { active: false } }));
-    } catch {}
-  }
-}
-
 export function isMicActiveGlobal(): boolean {
   return activeCount > 0;
 }

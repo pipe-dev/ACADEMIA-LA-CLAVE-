@@ -1,4 +1,3 @@
-import { SolfegeNote } from '../../types';
 import { FriendItem } from '../FriendsSection';
 
 export type DuelType = 'pitch_duel' | 'rhythm_duel' | 'sky_run_duel' | 'rhythm_sphere_duel';

@@ -84,6 +84,19 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
     cancelScaleRef.current = cancelFn;
   };
 
+  const handleSelectScale = (scale: (typeof QUICK_SCALES)[number]) => {
+    audioService.unlockForMobileSilentMode();
+    if (isPlayingScale && cancelScaleRef.current) {
+      cancelScaleRef.current();
+      cancelScaleRef.current = null;
+      setIsPlayingScale(false);
+      setActiveScaleStepIndex(null);
+    }
+    audioService.playClickSound();
+    audioService.playFrequency(scale.notes[0].frequency, 0.6);
+    setSelectedScaleId(scale.id);
+  };
+
   const fundamentalScales = QUICK_SCALES.filter(
     s => s.category === 'fundamental' || ['c-major', 'c-minor', 'pentatonic', 'arpeggio'].includes(s.id)
   );
@@ -226,18 +239,7 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
             return (
               <button
                 key={scale.id}
-                onClick={() => {
-                  audioService.unlockForMobileSilentMode();
-                  if (isPlayingScale && cancelScaleRef.current) {
-                    cancelScaleRef.current();
-                    cancelScaleRef.current = null;
-                    setIsPlayingScale(false);
-                    setActiveScaleStepIndex(null);
-                  }
-                  audioService.playClickSound();
-                  audioService.playFrequency(scale.notes[0].frequency, 0.6);
-                  setSelectedScaleId(scale.id);
-                }}
+                onClick={() => handleSelectScale(scale)}
                 className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-indigo-50/90 dark:bg-indigo-950/70 border-indigo-400 dark:border-indigo-600 shadow-xs ring-2 ring-indigo-400/30'
@@ -274,18 +276,7 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
             return (
               <button
                 key={scale.id}
-                onClick={() => {
-                  audioService.unlockForMobileSilentMode();
-                  if (isPlayingScale && cancelScaleRef.current) {
-                    cancelScaleRef.current();
-                    cancelScaleRef.current = null;
-                    setIsPlayingScale(false);
-                    setActiveScaleStepIndex(null);
-                  }
-                  audioService.playClickSound();
-                  audioService.playFrequency(scale.notes[0].frequency, 0.6);
-                  setSelectedScaleId(scale.id);
-                }}
+                onClick={() => handleSelectScale(scale)}
                 className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-purple-50/90 dark:bg-purple-950/70 border-purple-400 dark:border-purple-600 shadow-xs ring-2 ring-purple-400/30'

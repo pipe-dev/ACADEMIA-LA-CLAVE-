@@ -28,6 +28,3 @@ export const ALL_50_SINGING_BADGES: Badge[] = [
   ...MEDIUM_SINGING_BADGES,
   ...HARD_SINGING_BADGES,
 ];
-
-// Backward-compatibility alias
-export const ALL_200_SINGING_BADGES: Badge[] = ALL_50_SINGING_BADGES;

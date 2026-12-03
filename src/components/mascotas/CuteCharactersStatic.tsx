@@ -98,7 +98,6 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
   }, [onReady]);
 
   const {
-    getAudioContext,
     playCartoonSqueak,
     playCartoonStretch,
     playCartoonBoing,

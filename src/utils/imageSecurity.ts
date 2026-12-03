@@ -1,6 +1,6 @@
 // Utilidad de seguridad y sanitizacion de imagenes para avatares y archivos multimedia
 
-export function detectImageMagicBytes(bytes: Uint8Array): { valid: boolean; format?: 'png' | 'jpeg' | 'webp' | 'gif'; error?: string } {
+export function detectImageMagicBytes(bytes: Uint8Array): { valid: boolean; format?: 'png' | 'jpeg' | 'webp'; error?: string } {
   if (!bytes || bytes.length < 12) {
     return { valid: false, error: 'El archivo está dañado o no contiene datos suficientes.' };
   }
@@ -23,22 +23,11 @@ export function detectImageMagicBytes(bytes: Uint8Array): { valid: boolean; form
     return { valid: true, format: 'webp' };
   }
 
-  // GIF: GIF8 (47 49 46 38)
-  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
-    return { valid: true, format: 'gif' };
-  }
-
   return { valid: false, error: 'El archivo no tiene un encabezado de imagen válido (solo se permiten JPG, PNG o WebP).' };
 }
 
 export function scanImageBufferForMaliciousPayload(bytes: Uint8Array): { safe: boolean; reason?: string } {
-  const headerSlice = bytes.subarray(0, Math.min(bytes.length, 4096));
-  const trailerSlice = bytes.subarray(Math.max(0, bytes.length - 4096));
-
   const textDecoder = new TextDecoder('latin1');
-  const headerStr = textDecoder.decode(headerSlice).toLowerCase();
-  const trailerStr = textDecoder.decode(trailerSlice).toLowerCase();
-
   const dangerousPatterns = [
     /<script/i,
     /javascript:/i,
@@ -53,10 +42,18 @@ export function scanImageBufferForMaliciousPayload(bytes: Uint8Array): { safe: b
     /<!entity/i,
   ];
 
-  for (const pattern of dangerousPatterns) {
-    if (pattern.test(headerStr) || pattern.test(trailerStr)) {
-      return { safe: false, reason: 'La imagen contiene fragmentos de código o metadatos no autorizados.' };
+  // Scan the entire buffer in overlapping chunks (avoid missing polyglots hidden at middle offsets)
+  const CHUNK_SIZE = 65536;
+  const OVERLAP = 64;
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE - OVERLAP) {
+    const end = Math.min(bytes.length, offset + CHUNK_SIZE);
+    const sliceStr = textDecoder.decode(bytes.subarray(offset, end)).toLowerCase();
+    for (const pattern of dangerousPatterns) {
+      if (pattern.test(sliceStr)) {
+        return { safe: false, reason: 'La imagen contiene fragmentos de código o metadatos no autorizados.' };
+      }
     }
+    if (end >= bytes.length) break;
   }
 
   return { safe: true };

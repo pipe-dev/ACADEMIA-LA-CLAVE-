@@ -16,6 +16,22 @@ export interface UserRecord {
   notes?: string;
   role: UserRole;
   last_login_at?: string;
+  token_version?: number;
+}
+
+export interface UserWithProgressRecord extends UserRecord {
+  xp: number;
+  level: number;
+  streak: number;
+  progress_updated_at?: string | null;
+}
+
+export class DuplicateEmailError extends Error {
+  readonly status = 409;
+  constructor(message = 'Ya existe otro alumno registrado con ese correo electronico.') {
+    super(message);
+    this.name = 'DuplicateEmailError';
+  }
 }
 
 export interface UserProgressRecord {
@@ -28,7 +44,7 @@ export interface UserProgressRecord {
   updated_at: string;
 }
 
-import { executeD1Query, getD1EnvVar, isD1Configured, isProductionRuntime } from './d1Binding';
+import { executeD1Query as executeCloudflareQuery, isD1Configured, isProductionRuntime } from './d1Binding';
 
 interface LocalDatabaseState {
   users: UserRecord[];
@@ -90,12 +106,27 @@ function loadLocalState(): LocalDatabaseState {
   }
 }
 
-function saveLocalState(state: LocalDatabaseState): void {
+function saveLocalState(state: LocalDatabaseState, extraPatches: Record<string, any> = {}): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(state, null, 2), 'utf-8');
+    let existingRaw: Record<string, any> = {};
+    if (fs.existsSync(DB_FILE_PATH)) {
+      try {
+        const current = JSON.parse(fs.readFileSync(DB_FILE_PATH, 'utf-8'));
+        if (current && typeof current === 'object' && !Array.isArray(current)) {
+          existingRaw = current;
+        }
+      } catch {}
+    }
+    const merged = {
+      ...existingRaw,
+      ...extraPatches,
+      users: state.users,
+      progress: state.progress,
+    };
+    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(merged, null, 2), 'utf-8');
   } catch (err) {
     console.error('Error writing to local AfinApp database file:', err);
   }
@@ -130,12 +161,21 @@ export function computeUserEffectiveStatus(user: UserRecord): {
   };
 }
 
-async function executeCloudflareQuery(sql: string, params: any[] = []): Promise<any> {
-  return executeD1Query(sql, params, {
-    accountId: getD1EnvVar('CLOUDFLARE_D1_ACCOUNT_ID'),
-    databaseId: getD1EnvVar('CLOUDFLARE_D1_DATABASE_ID'),
-    apiToken: getD1EnvVar('CLOUDFLARE_D1_API_TOKEN'),
-  });
+let tokenVersionColumnEnsured = false;
+
+async function ensureTokenVersionColumn(): Promise<void> {
+  if (tokenVersionColumnEnsured || !isD1Configured()) return;
+  try {
+    await executeCloudflareQuery(
+      'ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1'
+    );
+  } catch (err: any) {
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (!msg.includes('duplicate column')) {
+      throw err;
+    }
+  }
+  tokenVersionColumnEnsured = true;
 }
 
 export const userDb = {
@@ -165,9 +205,10 @@ export const userDb = {
     if (!clean) return null;
     if (isD1Configured()) {
       try {
+        const escapedForLike = clean.replace(/[\\%_]/g, '\\$&');
         const rows = await executeCloudflareQuery(
-          'SELECT * FROM users WHERE LOWER(name) = ? OR LOWER(email) = ? OR LOWER(email) LIKE ? LIMIT 1',
-          [clean, clean, `${clean}@%`]
+          "SELECT * FROM users WHERE LOWER(name) = ? OR LOWER(email) = ? OR LOWER(email) LIKE ? ESCAPE '\\' ORDER BY created_at ASC, id ASC LIMIT 1",
+          [clean, clean, `${escapedForLike}@%`]
         );
         return rows[0] || null;
       } catch (e: any) {
@@ -179,7 +220,18 @@ export const userDb = {
     }
 
     const state = loadLocalState();
-    return state.users.find((u) => u.name.toLowerCase() === clean || u.email.toLowerCase() === clean || u.email.toLowerCase().startsWith(`${clean}@`)) || null;
+    const sorted = [...state.users].sort((a, b) => {
+      const timeDiff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return timeDiff !== 0 ? timeDiff : a.id.localeCompare(b.id);
+    });
+    return (
+      sorted.find(
+        (u) =>
+          u.name.toLowerCase() === clean ||
+          u.email.toLowerCase() === clean ||
+          u.email.toLowerCase().startsWith(`${clean}@`)
+      ) || null
+    );
   },
 
   async getUserByKey(key: string): Promise<UserRecord | null> {
@@ -239,6 +291,71 @@ export const userDb = {
       }
     } else {
       list = loadLocalState().users;
+    }
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(
+        (u) =>
+          u.name.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          u.access_key.toLowerCase().includes(q)
+      );
+    }
+
+    return list.sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  },
+
+  async listUsersWithProgress(search?: string): Promise<UserWithProgressRecord[]> {
+    let list: UserWithProgressRecord[] = [];
+    if (isD1Configured()) {
+      try {
+        await ensureTokenVersionColumn();
+        const rows = await executeCloudflareQuery(
+          `SELECT
+             u.id, u.name, u.email, u.access_key, u.status, u.expires_at,
+             u.created_at, u.notes, u.role, u.last_login_at,
+             COALESCE(u.token_version, 1) AS token_version,
+             COALESCE(p.xp, 0) AS xp,
+             COALESCE(p.level, 1) AS level,
+             COALESCE(p.streak, 0) AS streak,
+             p.updated_at AS progress_updated_at
+           FROM users u
+           LEFT JOIN user_progress p ON p.user_id = u.id
+           ORDER BY u.created_at DESC`
+        );
+        list = rows.map((row: any) => ({
+          ...row,
+          xp: Number(row.xp) || 0,
+          level: Number(row.level) || 1,
+          streak: Number(row.streak) || 0,
+          progress_updated_at: row.progress_updated_at || null,
+        }));
+      } catch (e: any) {
+        console.error('Cloudflare listUsersWithProgress error:', e);
+        if (isProductionRuntime()) {
+          throw new Error(`Error en D1 al listar usuarios con progreso: ${e.message || e}`);
+        }
+      }
+    }
+
+    if (list.length === 0 && !isD1Configured()) {
+      const state = loadLocalState();
+      list = state.users.map((u) => {
+        const prog =
+          state.progress.find(
+            (p) => p.user_id === u.id || p.user_email.toLowerCase() === u.email.toLowerCase()
+          ) || null;
+        return {
+          ...u,
+          xp: prog?.xp || 0,
+          level: prog?.level || 1,
+          streak: prog?.streak || 0,
+          progress_updated_at: prog?.updated_at || null,
+        };
+      });
     }
 
     if (search && search.trim()) {
@@ -327,18 +444,51 @@ export const userDb = {
       'role',
       'last_login_at',
     ]);
-    const validFields = Object.keys(updates).filter((f) => ALLOWED_COLUMNS.has(f));
+    const sanitizedUpdates: Record<string, any> = {};
+    for (const key of Object.keys(updates)) {
+      const val = (updates as any)[key];
+      if (ALLOWED_COLUMNS.has(key) && val !== undefined) {
+        sanitizedUpdates[key] = key === 'email' && typeof val === 'string' ? val.trim().toLowerCase() : val;
+      }
+    }
 
-    if (isD1Configured() && validFields.length > 0) {
+    if (typeof sanitizedUpdates.email === 'string') {
+      const conflict = await this.getUserByEmail(sanitizedUpdates.email);
+      if (conflict && conflict.id !== id) {
+        throw new DuplicateEmailError();
+      }
+    }
+
+    let bumpTokenVersion = sanitizedUpdates.status === 'blocked';
+    if (sanitizedUpdates.access_key !== undefined) {
+      const existing = await this.getUserById(id);
+      if (!existing) return null;
+      if (sanitizedUpdates.access_key !== existing.access_key) {
+        bumpTokenVersion = true;
+      }
+    }
+
+    const validFields = Object.keys(sanitizedUpdates);
+
+    if (isD1Configured()) {
+      if (validFields.length === 0 && !bumpTokenVersion) {
+        return this.getUserById(id);
+      }
+
       try {
-        const setClause = validFields.map((f) => `\`${f}\` = ?`).join(', ');
-        const values = validFields.map((f) => (updates as any)[f]);
+        if (bumpTokenVersion) {
+          await ensureTokenVersionColumn();
+        }
+        const assignments = validFields.map((f) => `\`${f}\` = ?`);
+        if (bumpTokenVersion) {
+          assignments.push('token_version = COALESCE(token_version, 1) + 1');
+        }
+        const values = validFields.map((f) => sanitizedUpdates[f]);
         await executeCloudflareQuery(
-          `UPDATE users SET ${setClause} WHERE id = ?`,
+          `UPDATE users SET ${assignments.join(', ')} WHERE id = ?`,
           [...values, id]
         );
-        const updated = await this.getUserById(id);
-        if (updated) return updated;
+        return this.getUserById(id);
       } catch (e: any) {
         console.error('Cloudflare updateUser error:', e);
         if (isProductionRuntime()) {
@@ -351,9 +501,47 @@ export const userDb = {
     const idx = state.users.findIndex((u) => u.id === id);
     if (idx === -1) return null;
 
-    state.users[idx] = { ...state.users[idx], ...updates };
+    const current = state.users[idx];
+    const nextTokenVersion = bumpTokenVersion
+      ? (current.token_version ?? 1) + 1
+      : current.token_version;
+
+    state.users[idx] = {
+      ...current,
+      ...sanitizedUpdates,
+      ...(nextTokenVersion !== undefined ? { token_version: nextTokenVersion } : {}),
+    };
     saveLocalState(state);
     return state.users[idx];
+  },
+
+  async incrementUserTokenVersion(id: string): Promise<void> {
+    if (!id) return;
+    if (isD1Configured()) {
+      try {
+        await ensureTokenVersionColumn();
+        await executeCloudflareQuery(
+          'UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?',
+          [id]
+        );
+        return;
+      } catch (e: any) {
+        console.error('Cloudflare incrementUserTokenVersion error:', e);
+        if (isProductionRuntime()) {
+          throw new Error(`Error al revocar sesion en D1: ${e.message || e}`);
+        }
+      }
+    }
+
+    const state = loadLocalState();
+    const idx = state.users.findIndex((u) => u.id === id);
+    if (idx >= 0) {
+      state.users[idx] = {
+        ...state.users[idx],
+        token_version: (state.users[idx].token_version ?? 1) + 1,
+      };
+      saveLocalState(state);
+    }
   },
 
   async renewUser(id: string, additionalDays: number): Promise<UserRecord | null> {
@@ -384,6 +572,41 @@ export const userDb = {
   async deleteUser(id: string): Promise<boolean> {
     if (isD1Configured()) {
       try {
+        let mappedCode: string | null = null;
+        try {
+          const codeRows = await executeCloudflareQuery(
+            'SELECT singer_code FROM user_singer_codes WHERE user_id = ? LIMIT 1',
+            [id]
+          );
+          if (typeof codeRows[0]?.singer_code === 'string' && codeRows[0].singer_code) {
+            mappedCode = codeRows[0].singer_code.toUpperCase();
+          }
+        } catch (err: any) {
+          const msg = String(err?.message || err || '').toLowerCase();
+          if (!msg.includes('no such table')) throw err;
+        }
+
+        if (mappedCode) {
+          for (const [sql, params] of [
+            ['DELETE FROM friendships WHERE UPPER(user_code) = ? OR UPPER(friend_code) = ?', [mappedCode, mappedCode]],
+            ['DELETE FROM singers WHERE UPPER(code) = ?', [mappedCode]],
+          ] as const) {
+            try {
+              await executeCloudflareQuery(sql, [...params]);
+            } catch (err: any) {
+              const msg = String(err?.message || err || '').toLowerCase();
+              if (!msg.includes('no such table')) throw err;
+            }
+          }
+        }
+
+        try {
+          await executeCloudflareQuery('DELETE FROM user_singer_codes WHERE user_id = ?', [id]);
+        } catch (err: any) {
+          const msg = String(err?.message || err || '').toLowerCase();
+          if (!msg.includes('no such table')) throw err;
+        }
+
         await executeCloudflareQuery('DELETE FROM user_progress WHERE user_id = ?', [id]);
         await executeCloudflareQuery('DELETE FROM users WHERE id = ?', [id]);
         return true;
@@ -398,17 +621,52 @@ export const userDb = {
     const state = loadLocalState();
     const nextUsers = state.users.filter((u) => u.id !== id);
     const nextProgress = state.progress.filter((p) => p.user_id !== id);
-    saveLocalState({ ...state, users: nextUsers, progress: nextProgress });
+    const extraPatches: Record<string, any> = {};
+
+    try {
+      if (fs.existsSync(DB_FILE_PATH)) {
+        const raw = JSON.parse(fs.readFileSync(DB_FILE_PATH, 'utf-8'));
+        if (raw && typeof raw === 'object') {
+          const singerCodes = raw.userSingerCodes && typeof raw.userSingerCodes === 'object'
+            ? { ...raw.userSingerCodes }
+            : null;
+          const mappedCode = singerCodes && typeof singerCodes[id] === 'string'
+            ? singerCodes[id].toUpperCase()
+            : null;
+          if (singerCodes && id in singerCodes) {
+            delete singerCodes[id];
+            extraPatches.userSingerCodes = singerCodes;
+          }
+          if (mappedCode && Array.isArray(raw.singers)) {
+            extraPatches.singers = raw.singers.filter(
+              (s: any) => typeof s?.code !== 'string' || s.code.toUpperCase() !== mappedCode
+            );
+          }
+          if (mappedCode && Array.isArray(raw.friendships)) {
+            extraPatches.friendships = raw.friendships.filter(
+              (f: any) =>
+                (typeof f?.user_code !== 'string' || f.user_code.toUpperCase() !== mappedCode) &&
+                (typeof f?.friend_code !== 'string' || f.friend_code.toUpperCase() !== mappedCode)
+            );
+          }
+        }
+      }
+    } catch {}
+
+    saveLocalState({ ...state, users: nextUsers, progress: nextProgress }, extraPatches);
     return true;
   },
 
   async getUserProgress(userIdOrEmail: string): Promise<UserProgressRecord | null> {
-    const needle = userIdOrEmail.trim().toLowerCase();
+    const rawTrimmed = userIdOrEmail.trim();
+    const lowerNeedle = rawTrimmed.toLowerCase();
+    if (!rawTrimmed) return null;
+
     if (isD1Configured()) {
       try {
         const rows = await executeCloudflareQuery(
           'SELECT * FROM user_progress WHERE user_id = ? OR LOWER(user_email) = ? LIMIT 1',
-          [needle, needle]
+          [rawTrimmed, lowerNeedle]
         );
         if (rows[0]) return rows[0];
         return null;
@@ -423,7 +681,7 @@ export const userDb = {
     const state = loadLocalState();
     return (
       state.progress.find(
-        (p) => p.user_id === needle || p.user_email.toLowerCase() === needle
+        (p) => p.user_id === rawTrimmed || p.user_email.toLowerCase() === lowerNeedle
       ) || null
     );
   },

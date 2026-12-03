@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { UserStats, DailyQuest, TabType } from '../../types';
-import { INITIAL_USER_STATS, INITIAL_QUESTS } from '../../data/academyData';
+import { INITIAL_USER_STATS } from '../../data/academyData';
 import { evaluateBadges } from '../../utils/badgeHelper';
 import { calculatePassiveRecharge } from '../../utils/livesEngine';
-import { getLevelTitle, calculateLevelFromXP } from '../../utils/levelHelper';
+import { calculateLevelFromXP } from '../../utils/levelHelper';
 import {
   getTodayStr,
   getLocalCalendarDate,

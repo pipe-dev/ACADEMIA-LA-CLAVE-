@@ -1,4 +1,5 @@
 import { getTodayStr } from './streakPrompt';
+import { getStoredVoiceGender } from './vocalNotePool';
 import { hzToNoteName, classifyVoice } from '../components/vocal-range/vocalRangeUtils';
 
 export interface VocalRangeData {
@@ -162,7 +163,7 @@ export function recordVocalRangeEvaluation(
           noteMin: finalNoteMin,
           noteMax: finalNoteMax,
           classification: finalClassification,
-          gender: range.gender || (localStorage.getItem('laclave_voice_gender') as 'masculino' | 'femenino' | null) || 'femenino'
+          gender: range.gender || getStoredVoiceGender('femenino')
         };
       }
     }

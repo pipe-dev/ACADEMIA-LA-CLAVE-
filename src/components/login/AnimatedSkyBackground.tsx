@@ -13,6 +13,79 @@ interface AnimatedSkyBackgroundProps {
   randomizeDuration?: boolean; // Variacion aleatoria en cada fase (default: true)
 }
 
+export function createCloudSpriteDrawer(shadowColor: string, keySuffix = '') {
+  const cloudSprites = new Map<string, HTMLCanvasElement>();
+  const SPRITE_W = 320;
+  const SPRITE_H = 220;
+  const SPRITE_OX = 70;
+  const SPRITE_OY = 110;
+
+  const getCloudSprite = (color: string, withShadow: boolean): HTMLCanvasElement => {
+    const key = `${color}_${withShadow}_${keySuffix}`;
+    const existing = cloudSprites.get(key);
+    if (existing) return existing;
+
+    const c = document.createElement('canvas');
+    c.width = SPRITE_W;
+    c.height = SPRITE_H;
+    const sCtx = c.getContext('2d');
+    if (!sCtx) return c;
+
+    sCtx.save();
+    sCtx.translate(SPRITE_OX, SPRITE_OY);
+
+    if (withShadow) {
+      sCtx.shadowColor = shadowColor;
+      sCtx.shadowOffsetY = 4;
+      sCtx.shadowBlur = 8;
+    }
+
+    sCtx.fillStyle = color;
+    sCtx.beginPath();
+    sCtx.arc(0, 0, 32, Math.PI * 0.5, Math.PI * 1.5);
+    sCtx.arc(28, -22, 38, Math.PI * 1.0, Math.PI * 1.85);
+    sCtx.arc(75, -28, 44, Math.PI * 1.15, Math.PI * 1.95);
+    sCtx.arc(122, -18, 36, Math.PI * 1.25, Math.PI * 2.0);
+    sCtx.arc(148, 4, 30, Math.PI * 1.6, Math.PI * 0.5);
+    sCtx.lineTo(-32, 32);
+    sCtx.closePath();
+    sCtx.fill();
+
+    sCtx.shadowColor = 'transparent';
+    sCtx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    sCtx.beginPath();
+    sCtx.arc(75, -28, 40, Math.PI * 1.2, Math.PI * 1.8);
+    sCtx.fill();
+
+    sCtx.restore();
+    cloudSprites.set(key, c);
+    return c;
+  };
+
+  ['#ffffff', '#fffdf5', '#fef9c3'].forEach((col) => {
+    getCloudSprite(col, true);
+    getCloudSprite(col, false);
+  });
+
+  return (
+    c: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    color: string,
+    withShadow: boolean,
+    opacity: number
+  ) => {
+    const sprite = getCloudSprite(color, withShadow);
+    c.save();
+    c.translate(x, y);
+    c.scale(scale, scale);
+    c.globalAlpha = opacity;
+    c.drawImage(sprite, -SPRITE_OX, -SPRITE_OY);
+    c.restore();
+  };
+}
+
 type RGB = [number, number, number];
 
 interface SkyPalette {
@@ -183,59 +256,7 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       : ['#c28528', '#c88c2a', '#a16207', '#92400e', '#78350f'];
 
     // Pre-renderizado de nubes offscreen para máximo rendimiento (60 fps sin lag)
-    const cloudSprites = new Map<string, HTMLCanvasElement>();
-    const SPRITE_W = 320;
-    const SPRITE_H = 220;
-    const SPRITE_OX = 70;
-    const SPRITE_OY = 110;
-
-    const getCloudSprite = (color: string, withShadow: boolean): HTMLCanvasElement => {
-      const key = `${color}_${withShadow}_${theme}`;
-      const existing = cloudSprites.get(key);
-      if (existing) return existing;
-
-      const c = document.createElement('canvas');
-      c.width = SPRITE_W;
-      c.height = SPRITE_H;
-      const sCtx = c.getContext('2d');
-      if (!sCtx) return c;
-
-      sCtx.save();
-      sCtx.translate(SPRITE_OX, SPRITE_OY);
-
-      if (withShadow) {
-        sCtx.shadowColor = shadowColor;
-        sCtx.shadowOffsetY = 4;
-        sCtx.shadowBlur = 8;
-      }
-
-      sCtx.fillStyle = color;
-      sCtx.beginPath();
-      sCtx.arc(0, 0, 32, Math.PI * 0.5, Math.PI * 1.5);
-      sCtx.arc(28, -22, 38, Math.PI * 1.0, Math.PI * 1.85);
-      sCtx.arc(75, -28, 44, Math.PI * 1.15, Math.PI * 1.95);
-      sCtx.arc(122, -18, 36, Math.PI * 1.25, Math.PI * 2.0);
-      sCtx.arc(148, 4, 30, Math.PI * 1.6, Math.PI * 0.5);
-      sCtx.lineTo(-32, 32);
-      sCtx.closePath();
-      sCtx.fill();
-
-      sCtx.shadowColor = 'transparent';
-      sCtx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      sCtx.beginPath();
-      sCtx.arc(75, -28, 40, Math.PI * 1.2, Math.PI * 1.8);
-      sCtx.fill();
-
-      sCtx.restore();
-      cloudSprites.set(key, c);
-      return c;
-    };
-
-    const baseColors = ['#ffffff', '#fffdf5', '#fef9c3'];
-    baseColors.forEach((col) => {
-      getCloudSprite(col, true);
-      getCloudSprite(col, false);
-    });
+    const drawCloudSprite = createCloudSpriteDrawer(shadowColor, theme);
 
     let cloudCount = 10;
     let targetCount = cloudCount;
@@ -351,24 +372,6 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       createForegroundCloud(Math.random() * width),
       createForegroundCloud(Math.random() * width + 550),
     ];
-
-    const drawCloudSprite = (
-      c: CanvasRenderingContext2D,
-      x: number,
-      y: number,
-      scale: number,
-      color: string,
-      withShadow: boolean,
-      opacity: number
-    ) => {
-      const sprite = getCloudSprite(color, withShadow);
-      c.save();
-      c.translate(x, y);
-      c.scale(scale, scale);
-      c.globalAlpha = opacity;
-      c.drawImage(sprite, -SPRITE_OX, -SPRITE_OY);
-      c.restore();
-    };
 
     const FRAME_MS = 1000 / 60;
     let acc = 0;

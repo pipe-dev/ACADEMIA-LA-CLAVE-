@@ -44,8 +44,6 @@ export const LogoBat: React.FC<{ className?: string }> = ({ className = '' }) =>
   </HalloweenGate>
 );
 
-export const LogoBatAndSpider = LogoBat;
-
 /**
  * Optimized spider hanging on thread from letter
  */
@@ -98,125 +96,6 @@ export const SpiderWebCorner: React.FC<{ position?: 'left' | 'right'; className?
     </HalloweenGate>
   );
 };
-
-/**
- * Friendly Ghost Floating next to Node 2
- */
-export const CuteGhost: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <HalloweenGate>
-    <motion.div
-      animate={{ y: [0, -8, 0], rotate: [0, 2, -2, 0] }}
-      transition={{ repeat: Infinity, duration: 3.2, ease: 'easeInOut' }}
-      className={`pointer-events-none select-none ${className}`}
-    >
-      <svg
-      width="64"
-      height="64"
-      viewBox="0 0 100 100"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="drop-shadow-[0_8px_16px_rgba(148,163,184,0.35)]"
-    >
-      {/* Ghost Body */}
-      <path
-        d="M28 50 C28 26 40 14 58 14 C76 14 84 26 84 50 C84 66 84 76 80 82 C76 88 71 82 66 82 C61 82 58 87 52 87 C46 87 43 82 38 82 C33 82 30 87 26 83 C23 79 28 66 28 50 Z"
-        fill="#ffffff"
-      />
-      {/* Left arm waving */}
-      <path
-        d="M32 50 C22 46 16 48 18 54 C20 58 26 57 30 55"
-        fill="#ffffff"
-      />
-      {/* Right arm waving */}
-      <path
-        d="M80 50 C90 46 96 48 94 54 C92 58 86 57 82 55"
-        fill="#ffffff"
-      />
-      {/* Cute Big Eyes */}
-      <ellipse cx="50" cy="40" rx="3.5" ry="5.5" fill="#1e1b4b" />
-      <ellipse cx="66" cy="40" rx="3.5" ry="5.5" fill="#1e1b4b" />
-      <circle cx="51.5" cy="38" r="1.5" fill="#ffffff" />
-      <circle cx="67.5" cy="38" r="1.5" fill="#ffffff" />
-
-      {/* Rosy Cheeks */}
-      <ellipse cx="43" cy="48" rx="4" ry="2.5" fill="#f472b6" opacity="0.6" />
-      <ellipse cx="73" cy="48" rx="4" ry="2.5" fill="#f472b6" opacity="0.6" />
-
-      {/* Cute Open Mouth */}
-      <ellipse cx="58" cy="49" rx="3.5" ry="5" fill="#be123c" />
-      <ellipse cx="58" cy="51.5" rx="2.5" ry="2" fill="#fda4af" />
-      </svg>
-      </motion.div>
-    </HalloweenGate>
-  );
-
-/**
- * Autumn Leaf (Orange, Burgundy, Amber)
- */
-export const AutumnLeaf: React.FC<{
-  variant?: 'orange' | 'burgundy' | 'amber';
-  size?: number;
-  rotation?: number;
-  className?: string;
-}> = ({ variant = 'orange', size = 20, rotation = 0, className = '' }) => {
-  const colorMap = {
-    orange: '#ea580c',
-    burgundy: '#831843',
-    amber: '#d97706'
-  };
-  const color = colorMap[variant] || colorMap.orange;
-
-  return (
-    <HalloweenGate>
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        style={{ transform: `rotate(${rotation}deg)` }}
-        className={`pointer-events-none select-none drop-shadow-2xs ${className}`}
-      >
-        <path
-          d="M12 2 C14 7 19 8 21 12 C18 13 18 17 15 19 C13 18 11 20 12 22 C10 21 8 19 8 17 C5 17 4 14 2 12 C5 9 8 8 12 2 Z"
-          fill={color}
-        />
-        <path
-          d="M12 4 L12 21"
-          stroke="#ffffff"
-          strokeWidth="1"
-          strokeLinecap="round"
-          opacity="0.35"
-        />
-      </svg>
-    </HalloweenGate>
-  );
-};
-
-/**
- * 4-Point Magic Sparkle Star
- */
-export const SparkleStar: React.FC<{
-  color?: string;
-  size?: number;
-  className?: string;
-}> = ({ color = '#8b5cf6', size = 16, className = '' }) => (
-  <HalloweenGate>
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={`pointer-events-none select-none animate-pulse ${className}`}
-    >
-      <path
-        d="M12 0 C12 7 17 12 24 12 C17 12 12 17 12 24 C12 17 7 12 0 12 C7 12 12 7 12 0 Z"
-        fill={color}
-      />
-    </svg>
-  </HalloweenGate>
-);
 
 /**
  * Bat resting on top-right of the "Evaluar mi voz" button (optimized asset from user image)

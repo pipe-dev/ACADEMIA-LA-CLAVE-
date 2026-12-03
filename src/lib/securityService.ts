@@ -12,17 +12,11 @@ export function timingSafeEqualString(a: string, b: string): boolean {
 
 export function sanitizeString(input: unknown, maxLength = 500): string {
   if (typeof input !== 'string') return '';
+  // Strip tags, dangling angle brackets, and ASCII control chars (preserving newlines/tabs) without HTML-entity mangling
   const clean = input
-    .replace(/<[^>]*>/g, '') // Strip HTML tags
-    .replace(/[<>'"]/g, (char) => {
-      switch (char) {
-        case '<': return '&lt;';
-        case '>': return '&gt;';
-        case "'": return '&#39;';
-        case '"': return '&quot;';
-        default: return char;
-      }
-    })
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
     .trim();
   return clean.length > maxLength ? clean.slice(0, maxLength) : clean;
 }
@@ -56,7 +50,7 @@ if (typeof setInterval !== 'undefined') {
   const timer = setInterval(() => {
     const now = Date.now();
     for (const [key, record] of rateLimitStore.entries()) {
-      record.timestamps = record.timestamps.filter((t) => now - t < 120000);
+      record.timestamps = record.timestamps.filter((t) => now - t < 600000);
       if (record.timestamps.length === 0) {
         rateLimitStore.delete(key);
       }
@@ -176,18 +170,18 @@ export async function checkRateLimitDistributed(
 }
 
 export function getClientIp(headers: Headers): string {
-  const cfIp = headers.get('cf-connecting-ip')?.trim();
+  const cfIp = headers.get('cf-connecting-ip')?.trim().toLowerCase();
   if (cfIp) return cfIp;
 
-  const trueClientIp = headers.get('true-client-ip')?.trim();
+  const trueClientIp = headers.get('true-client-ip')?.trim().toLowerCase();
   if (trueClientIp) return trueClientIp;
 
-  const realIp = headers.get('x-real-ip')?.trim();
+  const realIp = headers.get('x-real-ip')?.trim().toLowerCase();
   if (realIp) return realIp;
 
   const xForwardedFor = headers.get('x-forwarded-for');
   if (xForwardedFor) {
-    return xForwardedFor.split(',')[0].trim() || '127.0.0.1';
+    return xForwardedFor.split(',')[0].trim().toLowerCase() || '127.0.0.1';
   }
   return '127.0.0.1';
 }

@@ -1,6 +1,6 @@
 // src/components/unit4-flappy/unit4Physics.ts
 
-import { Bush, ObType, Obstacle } from './unit4Types';
+import { BirdState, Bush, ObType, Obstacle } from './unit4Types';
 import {
   BASE_CROSS_TIME,
   BASE_INTERVAL,
@@ -11,6 +11,8 @@ import {
   DOWN_DUR,
   DOWN_FALL,
   ENTER_DUR,
+  FLAP,
+  FLAP_ROT,
   FLY_DUR,
   INTERVAL_STEP,
   MIN_INTERVAL,
@@ -37,6 +39,12 @@ export const interval = (score: number) =>
 
 export const moveSpeed = (width: number, height: number, score: number) =>
   ((width + 40 + 0.35 * height) / BASE_CROSS_TIME) * speedMult(score);
+
+export const applyBirdFlap = (bird: BirdState, height: number) => {
+  bird.vy = FLAP(height);
+  bird.lastFlap = performance.now() / 1000;
+  bird.rot = FLAP_ROT;
+};
 
 export const gapShrink = (score: number) =>
   Math.min(0.06, Math.floor(score / PROGRESS_EVERY) * 0.02);
