@@ -1,9 +1,10 @@
 // Adaptador de base de datos D1 para Next.js con soporte primario Cloudflare D1 y fallback local solo en desarrollo
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
   executeD1Query,
-  getD1EnvVar,
+  executeD1Query as executeCloudflareQuery,
   isD1Configured,
   isProductionRuntime,
 } from './d1Binding';
@@ -59,6 +60,7 @@ interface D1StorageState {
   friendships: string[];
   duels: DuelRecordRow[];
   rooms: DuelRoomRow[];
+  userSingerCodes?: Record<string, string>;
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -73,6 +75,26 @@ const ALLOWED_DUEL_ROOM_COLUMNS = new Set<keyof DuelRoomRow>([
   'status',
 ]);
 
+let userSingerCodeSchemaPromise: Promise<void> | null = null;
+
+async function ensureUserSingerCodeSchema(): Promise<void> {
+  if (!userSingerCodeSchemaPromise) {
+    userSingerCodeSchemaPromise = executeD1Query(
+      `CREATE TABLE IF NOT EXISTS user_singer_codes (
+        user_id TEXT PRIMARY KEY,
+        singer_code TEXT UNIQUE NOT NULL,
+        created_at TEXT NOT NULL
+      )`
+    )
+      .then(() => undefined)
+      .catch((err) => {
+        userSingerCodeSchemaPromise = null;
+        throw err;
+      });
+  }
+  return userSingerCodeSchemaPromise;
+}
+
 function loadLocalD1State(): D1StorageState {
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -86,6 +108,10 @@ function loadLocalD1State(): D1StorageState {
         friendships: Array.isArray(parsed.friendships) ? parsed.friendships : [],
         duels: Array.isArray(parsed.duels) ? parsed.duels : [],
         rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
+        userSingerCodes:
+          parsed.userSingerCodes && typeof parsed.userSingerCodes === 'object' && !Array.isArray(parsed.userSingerCodes)
+            ? parsed.userSingerCodes
+            : {},
       };
     }
   } catch (e) {
@@ -97,6 +123,7 @@ function loadLocalD1State(): D1StorageState {
     friendships: [],
     duels: [],
     rooms: [],
+    userSingerCodes: {},
   };
 }
 
@@ -119,14 +146,6 @@ function saveLocalD1State(state: Partial<D1StorageState>): void {
   } catch (e) {
     console.error('Error writing local D1 state:', e);
   }
-}
-
-async function executeCloudflareQuery(sql: string, params: unknown[] = []): Promise<any[]> {
-  return executeD1Query(sql, params, {
-    accountId: getD1EnvVar('CLOUDFLARE_D1_ACCOUNT_ID'),
-    databaseId: getD1EnvVar('CLOUDFLARE_D1_DATABASE_ID'),
-    apiToken: getD1EnvVar('CLOUDFLARE_D1_API_TOKEN'),
-  });
 }
 
 function computeHeadToHeadFromDuels(
@@ -158,6 +177,117 @@ function computeHeadToHeadFromDuels(
 }
 
 export const d1Db = {
+  async getBoundSingerCode(userId: string): Promise<string | null> {
+    if (!userId) return null;
+    if (isD1Configured()) {
+      try {
+        await ensureUserSingerCodeSchema();
+        const rows = await executeCloudflareQuery(
+          'SELECT singer_code FROM user_singer_codes WHERE user_id = ? LIMIT 1',
+          [userId]
+        );
+        return rows[0]?.singer_code ? String(rows[0].singer_code).toUpperCase() : null;
+      } catch (e) {
+        console.error('Cloudflare getBoundSingerCode error:', e);
+        if (isProductionRuntime()) throw e;
+      }
+    }
+    const local = loadLocalD1State();
+    const mapped = local.userSingerCodes?.[userId];
+    return mapped ? mapped.toUpperCase() : null;
+  },
+
+  async getOrClaimUserSingerCode(
+    userId: string,
+    preferredCode?: string
+  ): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
+    const cleanReq =
+      typeof preferredCode === 'string'
+        ? preferredCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32)
+        : '';
+    const isGenericDefault = !cleanReq || cleanReq === 'CLAVE-7782';
+    const derivedCode = `CLAVE-${crypto.createHash('sha256').update(userId).digest('hex').slice(0, 8).toUpperCase()}`;
+
+    if (isD1Configured()) {
+      try {
+        await ensureUserSingerCodeSchema();
+        const ownRows = await executeCloudflareQuery(
+          'SELECT singer_code FROM user_singer_codes WHERE user_id = ? LIMIT 1',
+          [userId]
+        );
+        const existingBound = ownRows[0]?.singer_code ? String(ownRows[0].singer_code).toUpperCase() : null;
+        if (existingBound) {
+          if (!isGenericDefault && cleanReq !== existingBound) {
+            return { ok: false, error: 'El codigo de cantante no corresponde a tu cuenta.' };
+          }
+          return { ok: true, code: existingBound };
+        }
+
+        let candidateCode = isGenericDefault ? derivedCode : cleanReq;
+        if (!isGenericDefault) {
+          const claimedRows = await executeCloudflareQuery(
+            'SELECT user_id FROM user_singer_codes WHERE UPPER(singer_code) = ? LIMIT 1',
+            [cleanReq]
+          );
+          if (claimedRows[0]?.user_id && claimedRows[0].user_id !== userId) {
+            return { ok: false, error: 'Este codigo de cantante ya pertenece a otro usuario.' };
+          }
+          const legacySingerRows = await executeCloudflareQuery(
+            'SELECT code FROM singers WHERE UPPER(code) = ? LIMIT 1',
+            [cleanReq]
+          );
+          if (legacySingerRows[0]?.code) {
+            candidateCode = derivedCode;
+          }
+        }
+
+        const now = new Date().toISOString();
+        await executeCloudflareQuery(
+          'INSERT OR IGNORE INTO user_singer_codes (user_id, singer_code, created_at) VALUES (?, ?, ?)',
+          [userId, candidateCode, now]
+        );
+        const finalRows = await executeCloudflareQuery(
+          'SELECT singer_code FROM user_singer_codes WHERE user_id = ? LIMIT 1',
+          [userId]
+        );
+        const finalCode = finalRows[0]?.singer_code ? String(finalRows[0].singer_code).toUpperCase() : '';
+        if (!finalCode) {
+          return { ok: false, error: 'No se pudo asignar codigo de cantante.' };
+        }
+        return { ok: true, code: finalCode };
+      } catch (e) {
+        console.error('Cloudflare getOrClaimUserSingerCode error:', e);
+        if (isProductionRuntime()) throw e;
+      }
+    }
+
+    const local = loadLocalD1State();
+    const map = { ...(local.userSingerCodes || {}) };
+    if (map[userId]) {
+      const bound = map[userId].toUpperCase();
+      if (!isGenericDefault && cleanReq !== bound) {
+        return { ok: false, error: 'El codigo de cantante no corresponde a tu cuenta.' };
+      }
+      return { ok: true, code: bound };
+    }
+
+    let candidateCode = isGenericDefault ? derivedCode : cleanReq;
+    if (!isGenericDefault) {
+      const takenByOther = Object.entries(map).some(
+        ([uid, code]) => uid !== userId && code.toUpperCase() === cleanReq
+      );
+      if (takenByOther) {
+        return { ok: false, error: 'Este codigo de cantante ya pertenece a otro usuario.' };
+      }
+      if (local.singers.some((s) => s.code.toUpperCase() === cleanReq)) {
+        candidateCode = derivedCode;
+      }
+    }
+    map[userId] = candidateCode;
+    saveLocalD1State({ userSingerCodes: map });
+    return { ok: true, code: candidateCode };
+  },
+
   async upsertSinger(singer: Partial<SingerRow> & { code: string; name: string }): Promise<SingerRow> {
     const cleanCode = singer.code.trim().toUpperCase();
     const now = new Date().toISOString();
@@ -328,7 +458,10 @@ export const d1Db = {
     saveLocalD1State({ friendships: local.friendships });
   },
 
-  async recordDuel(record: DuelRecordRow): Promise<void> {
+  async recordDuel(
+    record: DuelRecordRow,
+    options?: { allowOpponentReward?: boolean }
+  ): Promise<void> {
     const cleanRecord: DuelRecordRow = {
       ...record,
       challenger_code: record.challenger_code.trim().toUpperCase(),
@@ -378,18 +511,20 @@ export const d1Db = {
           ]
         );
 
-        await executeCloudflareQuery(
-          `UPDATE singers
-           SET xp_this_week = xp_this_week + ?, total_xp = total_xp + ?, status_text = ?, last_active_at = ?
-           WHERE UPPER(code) = ?`,
-          [
-            opponentXp,
-            opponentXp,
-            `Duelo en ${cleanRecord.target_note} (${cleanRecord.opponent_score}%)`,
-            now,
-            cleanRecord.opponent_code,
-          ]
-        );
+        if (options?.allowOpponentReward) {
+          await executeCloudflareQuery(
+            `UPDATE singers
+             SET xp_this_week = xp_this_week + ?, total_xp = total_xp + ?, status_text = ?, last_active_at = ?
+             WHERE UPPER(code) = ?`,
+            [
+              opponentXp,
+              opponentXp,
+              `Duelo en ${cleanRecord.target_note} (${cleanRecord.opponent_score}%)`,
+              now,
+              cleanRecord.opponent_code,
+            ]
+          );
+        }
         return;
       } catch (e) {
         console.error('Cloudflare recordDuel error:', e);
@@ -407,11 +542,13 @@ export const d1Db = {
       challenger.status_text = `Duelo en ${cleanRecord.target_note} (${cleanRecord.challenger_score}%)`;
     }
 
-    const opponent = local.singers.find((s) => s.code.toUpperCase() === cleanRecord.opponent_code);
-    if (opponent) {
-      opponent.xp_this_week += opponentXp;
-      opponent.total_xp += opponentXp;
-      opponent.status_text = `Duelo en ${cleanRecord.target_note} (${cleanRecord.opponent_score}%)`;
+    if (options?.allowOpponentReward) {
+      const opponent = local.singers.find((s) => s.code.toUpperCase() === cleanRecord.opponent_code);
+      if (opponent) {
+        opponent.xp_this_week += opponentXp;
+        opponent.total_xp += opponentXp;
+        opponent.status_text = `Duelo en ${cleanRecord.target_note} (${cleanRecord.opponent_score}%)`;
+      }
     }
 
     saveLocalD1State({ duels: local.duels, singers: local.singers });
@@ -529,7 +666,96 @@ export const d1Db = {
     const local = loadLocalD1State();
     const idx = local.rooms.findIndex((r) => r.room_id === roomId);
     if (idx === -1) return null;
-    local.rooms[idx] = { ...local.rooms[idx], ...updates };
+    const filteredLocal: Partial<DuelRoomRow> = {};
+    for (const [k, v] of validEntries) {
+      (filteredLocal as any)[k] = v;
+    }
+    local.rooms[idx] = { ...local.rooms[idx], ...filteredLocal };
+    saveLocalD1State({ rooms: local.rooms });
+    return local.rooms[idx];
+  },
+
+  async claimCompletedDuelRoom(
+    roomId: string,
+    challengerCode: string,
+    opponentCode: string
+  ): Promise<DuelRoomRow | null> {
+    const cleanRoomId = roomId.trim();
+    const cleanA = challengerCode.trim().toUpperCase();
+    const cleanB = opponentCode.trim().toUpperCase();
+    if (!cleanRoomId || !cleanA || !cleanB) return null;
+
+    if (isD1Configured()) {
+      try {
+        const rows = await executeCloudflareQuery(
+          `UPDATE duel_rooms
+           SET status = 'completed'
+           WHERE room_id = ?
+             AND status = 'connected'
+             AND (
+               (UPPER(challenger_code) = ? AND UPPER(opponent_code) = ?)
+               OR
+               (UPPER(challenger_code) = ? AND UPPER(opponent_code) = ?)
+             )
+           RETURNING *`,
+          [cleanRoomId, cleanA, cleanB, cleanB, cleanA]
+        );
+        return (rows[0] as DuelRoomRow) || null;
+      } catch (e) {
+        console.error('Cloudflare claimCompletedDuelRoom error:', e);
+        if (isProductionRuntime()) throw e;
+      }
+    }
+
+    const local = loadLocalD1State();
+    const idx = local.rooms.findIndex((r) => r.room_id === cleanRoomId);
+    if (idx === -1) return null;
+    const room = local.rooms[idx];
+    const rA = room.challenger_code.toUpperCase();
+    const rB = (room.opponent_code || '').toUpperCase();
+    const isParticipantMatch = (rA === cleanA && rB === cleanB) || (rA === cleanB && rB === cleanA);
+    if (room.status !== 'connected' || !isParticipantMatch) {
+      return null;
+    }
+    local.rooms[idx] = { ...room, status: 'completed' };
+    saveLocalD1State({ rooms: local.rooms });
+    return local.rooms[idx];
+  },
+
+  async claimDuelRoomAnswer(
+    roomId: string,
+    opponentCode: string,
+    answerSdp: string
+  ): Promise<DuelRoomRow | null> {
+    if (isD1Configured()) {
+      try {
+        const rows = await executeCloudflareQuery(
+          `UPDATE duel_rooms
+           SET opponent_code = ?, answer_sdp = ?, status = 'connected'
+           WHERE room_id = ? AND status = 'waiting' AND (answer_sdp IS NULL OR answer_sdp = '')
+           RETURNING *`,
+          [opponentCode, answerSdp, roomId]
+        );
+        return (rows[0] as DuelRoomRow) || null;
+      } catch (e) {
+        console.error('Cloudflare claimDuelRoomAnswer error:', e);
+        if (isProductionRuntime()) throw e;
+      }
+    }
+
+    const local = loadLocalD1State();
+    const idx = local.rooms.findIndex((r) => r.room_id === roomId);
+    if (idx === -1) return null;
+    const room = local.rooms[idx];
+    if (room.status !== 'waiting' || room.answer_sdp) {
+      return null;
+    }
+    local.rooms[idx] = {
+      ...room,
+      opponent_code: opponentCode,
+      answer_sdp: answerSdp,
+      status: 'connected',
+    };
     saveLocalD1State({ rooms: local.rooms });
     return local.rooms[idx];
   },

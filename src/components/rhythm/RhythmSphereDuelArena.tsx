@@ -59,22 +59,24 @@ export const RHYTHM_LEVEL_META: Record<number, { bpm: number; name: string; mode
  * Selecciona progresiones variadas garantizando la participacion activa
  * de ejercicios de Modo Medio, Modo Dificil y Modo Leyenda.
  */
+function toRoundConfig(lvl: number, idx: number): DuelRhythmRoundConfig {
+  const meta = RHYTHM_LEVEL_META[lvl] || {
+    bpm: 80 + (lvl - 7) * 10,
+    name: `Nivel ${lvl}`,
+    mode: (lvl >= 21 ? 'Leyenda' : lvl >= 17 ? 'Difícil' : lvl >= 13 ? 'Medio' : 'Fácil') as 'Fácil' | 'Medio' | 'Difícil' | 'Leyenda',
+  };
+  return {
+    roundNumber: idx + 1,
+    levelNumber: lvl,
+    bpm: meta.bpm,
+    name: meta.name,
+    mode: meta.mode,
+  };
+}
+
 export function generateDuelRhythmPlaylist(seedLevels?: number[]): DuelRhythmRoundConfig[] {
   if (seedLevels && seedLevels.length === 4) {
-    return seedLevels.map((lvl, idx) => {
-      const meta = RHYTHM_LEVEL_META[lvl] || {
-        bpm: 80 + (lvl - 7) * 10,
-        name: `Nivel ${lvl}`,
-        mode: (lvl >= 21 ? 'Leyenda' : lvl >= 17 ? 'Difícil' : lvl >= 13 ? 'Medio' : 'Fácil') as 'Fácil' | 'Medio' | 'Difícil' | 'Leyenda',
-      };
-      return {
-        roundNumber: idx + 1,
-        levelNumber: lvl,
-        bpm: meta.bpm,
-        name: meta.name,
-        mode: meta.mode,
-      };
-    });
+    return seedLevels.map(toRoundConfig);
   }
 
   // 4 Curvas de progresion rotativas garantizando presencia de Medio, Dificil y Leyenda
@@ -88,20 +90,7 @@ export function generateDuelRhythmPlaylist(seedLevels?: number[]): DuelRhythmRou
   const selectedCurve = curves[Math.floor(Math.random() * curves.length)];
   const chosenLevels = selectedCurve.map((pool) => pool[Math.floor(Math.random() * pool.length)]);
 
-  return chosenLevels.map((lvl, idx) => {
-    const meta = RHYTHM_LEVEL_META[lvl] || {
-      bpm: 80 + (lvl - 7) * 10,
-      name: `Nivel ${lvl}`,
-      mode: (lvl >= 21 ? 'Leyenda' : lvl >= 17 ? 'Difícil' : lvl >= 13 ? 'Medio' : 'Fácil') as 'Fácil' | 'Medio' | 'Difícil' | 'Leyenda',
-    };
-    return {
-      roundNumber: idx + 1,
-      levelNumber: lvl,
-      bpm: meta.bpm,
-      name: meta.name,
-      mode: meta.mode,
-    };
-  });
+  return chosenLevels.map(toRoundConfig);
 }
 
 interface RhythmRoundRunnerProps {
@@ -328,9 +317,21 @@ export const RhythmSphereDuelArena: React.FC<RhythmSphereDuelArenaProps> = ({
 
     p2pDuelService.onPacket = (packet) => {
       if (packet.type === 'rhythm_pattern') {
-        setOpponentAccuracy(packet.precision);
-        setOpponentCombo(packet.combo);
-        if (packet.roundLevels && packet.roundLevels.length === 4) {
+        const safeAccuracy =
+          typeof packet.precision === 'number' && Number.isFinite(packet.precision)
+            ? Math.min(100, Math.max(0, packet.precision))
+            : 0;
+        const safeCombo =
+          typeof packet.combo === 'number' && Number.isFinite(packet.combo)
+            ? Math.min(1000, Math.max(0, Math.floor(packet.combo)))
+            : 0;
+        setOpponentAccuracy(safeAccuracy);
+        setOpponentCombo(safeCombo);
+        if (
+          Array.isArray(packet.roundLevels) &&
+          packet.roundLevels.length === 4 &&
+          packet.roundLevels.every((lvl) => Number.isInteger(lvl) && lvl >= 7 && lvl <= 28)
+        ) {
           const synced = generateDuelRhythmPlaylist(packet.roundLevels);
           setRoundsPlaylist(synced);
         }

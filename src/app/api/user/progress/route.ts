@@ -4,6 +4,34 @@ import { userDb } from '@/lib/userDb';
 import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
 import { calculateLevelFromXP } from '@/utils/levelHelper';
 
+const PRIVILEGE_AND_PROTO_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'role',
+  'isAdmin',
+  'expiresAt',
+  'expires_at',
+  'status',
+  'access_key',
+  'token_version',
+]);
+
+function stripPrivilegedKeys(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripPrivilegedKeys(item, depth + 1));
+  }
+  const cleanObj: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (PRIVILEGE_AND_PROTO_KEYS.has(key)) continue;
+    cleanObj[key] = stripPrivilegedKeys(val, depth + 1);
+  }
+  return cleanObj;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const user = await getAuthUser(request);
@@ -22,11 +50,12 @@ export async function GET(request: NextRequest) {
       progress: progress || null,
     }, {
       headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'Cache-Control': 'no-store, no-cache, must-revalidate, private',
       }
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[user/progress GET] Error:', err);
+    return NextResponse.json({ error: 'Error interno al consultar el progreso.' }, { status: 500 });
   }
 }
 
@@ -45,14 +74,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { xp, level, streak, progressData, name: bodyName } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Cuerpo JSON invalido.' }, { status: 400 });
+    }
+
+    const { xp, streak, progressData, name: bodyName } = body as Record<string, unknown>;
+
+    if (xp !== undefined && (typeof xp !== 'number' || !Number.isFinite(xp) || xp < 0 || xp > 1_000_000)) {
+      return NextResponse.json(
+        { error: 'xp debe ser un numero finito entre 0 y 1000000.' },
+        { status: 400 }
+      );
+    }
+    if (streak !== undefined && (typeof streak !== 'number' || !Number.isFinite(streak) || streak < 0 || streak > 10_000)) {
+      return NextResponse.json(
+        { error: 'streak debe ser un numero finito entre 0 y 10000.' },
+        { status: 400 }
+      );
+    }
 
     let targetName = typeof bodyName === 'string' && bodyName.trim() ? bodyName.trim() : null;
     if (!targetName && progressData) {
       try {
         const parsed = typeof progressData === 'string' ? JSON.parse(progressData) : progressData;
-        const uStats = parsed.userStats || parsed;
+        const uStats = parsed?.userStats || parsed;
         if (uStats?.name && typeof uStats.name === 'string' && uStats.name.trim() && uStats.name !== 'Alex') {
           targetName = uStats.name.trim();
         }
@@ -82,14 +128,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'progressData debe ser un objeto JSON valido.' }, { status: 400 });
     }
 
-    const sanitizedXp =
-      typeof xp === 'number' && Number.isFinite(xp)
-        ? Math.min(1_000_000, Math.max(0, Math.round(xp)))
-        : 0;
-    const sanitizedStreak =
-      typeof streak === 'number' && Number.isFinite(streak)
-        ? Math.min(10_000, Math.max(0, Math.round(streak)))
-        : 0;
+    const sanitizedProgressData = JSON.stringify(stripPrivilegedKeys(parsedObj));
+    if (sanitizedProgressData.length > 500000) {
+      return NextResponse.json({ error: 'Datos de progreso exceden el limite maximo permitido.' }, { status: 413 });
+    }
+
+    const sanitizedXp = typeof xp === 'number' ? Math.round(xp) : 0;
+    const sanitizedStreak = typeof streak === 'number' ? Math.round(streak) : 0;
     const computedLevel = calculateLevelFromXP(sanitizedXp).level;
 
     const saved = await userDb.saveUserProgress({
@@ -98,7 +143,7 @@ export async function POST(request: NextRequest) {
       xp: sanitizedXp,
       level: computedLevel,
       streak: sanitizedStreak,
-      progressData: rawData,
+      progressData: sanitizedProgressData,
     });
 
     return NextResponse.json({
@@ -106,6 +151,7 @@ export async function POST(request: NextRequest) {
       progress: saved,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[user/progress POST] Error:', err);
+    return NextResponse.json({ error: 'Error interno al guardar el progreso.' }, { status: 500 });
   }
 }

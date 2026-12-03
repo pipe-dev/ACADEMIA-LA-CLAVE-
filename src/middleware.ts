@@ -1,16 +1,86 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { verifyJwt, getJwtSecret } from './lib/jwt';
-import { executeD1Query, isD1Configured } from './lib/d1Binding';
+import { verifyJwt, getJwtSecret, timingSafeEqualAsync } from './lib/jwt';
+import { executeD1Query, getD1EnvVar, isD1Configured } from './lib/d1Binding';
 
 const PUBLIC_STATIC_ASSET_REGEX = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp3|wav|ogg|m4a|mp4|css|js|mjs|woff2?|ttf|eot|webmanifest)$/i;
+
+const ADMIN_PORTAL_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https:",
+  "connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.workers.dev https://*.pages.dev",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 const PROTECTED_API_PREFIXES = [
   '/api/user/',
   '/api/friends/',
   '/api/duel/',
   '/api/yt-audio',
+  '/api/yt-search',
+  '/api/itunes-search',
+  '/api/lyrics',
+  '/api/top-tracks',
 ];
+
+async function isAdminHeaderAuthorized(request: NextRequest): Promise<boolean> {
+  const secret = (getD1EnvVar('ADMIN_SECRET') || '').trim();
+  if (secret.length < 8) return false;
+
+  const headerKey = request.headers.get('x-admin-key');
+  if (headerKey && (await timingSafeEqualAsync(headerKey.trim(), secret))) {
+    return true;
+  }
+
+  const authHeader = request.headers.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (await timingSafeEqualAsync(token, secret)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function queryDbUserStatus(
+  userId: string
+): Promise<{ status?: string; expires_at?: string; token_version?: number } | null> {
+  try {
+    const rows = await executeD1Query(
+      'SELECT status, expires_at, token_version FROM users WHERE id = ? LIMIT 1',
+      [userId]
+    );
+    return (rows[0] as { status?: string; expires_at?: string; token_version?: number }) || null;
+  } catch (err: any) {
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (msg.includes('no such column') && msg.includes('token_version')) {
+      const rows = await executeD1Query(
+        'SELECT status, expires_at FROM users WHERE id = ? LIMIT 1',
+        [userId]
+      );
+      return (rows[0] as { status?: string; expires_at?: string }) || null;
+    }
+    throw err;
+  }
+}
+
+function isTokenVersionValid(payload: any, dbUser: { token_version?: number }): boolean {
+  const currentVersion = typeof dbUser.token_version === 'number' ? dbUser.token_version : 1;
+  if (typeof payload?.tv === 'number' && payload.tv !== currentVersion) {
+    return false;
+  }
+  if (payload?.tv === undefined && currentVersion > 1) {
+    return false;
+  }
+  return true;
+}
 
 function clearCookieAndRedirect(request: NextRequest, target: string): NextResponse {
   const url = new URL(target, request.url);
@@ -29,6 +99,12 @@ export async function middleware(request: NextRequest) {
   if (pathname === '/admin.html') {
     const res = NextResponse.next();
     res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
+    res.headers.set('X-Frame-Options', 'DENY');
+    res.headers.set('X-Content-Type-Options', 'nosniff');
+    res.headers.set('Referrer-Policy', 'no-referrer');
+    res.headers.set('Content-Security-Policy', ADMIN_PORTAL_CSP);
     return res;
   }
 
@@ -61,6 +137,13 @@ export async function middleware(request: NextRequest) {
 
   // 2. API paths: early reject protected user APIs lacking a valid session cookie
   if (pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/upload/')) {
+      const hasValidAdminHeader = await isAdminHeaderAuthorized(request);
+      if ((!sessionPayload || !sessionPayload.userId) && !hasValidAdminHeader) {
+        return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
     if (isProtectedUserApi(pathname) && (!sessionPayload || !sessionPayload.userId)) {
       return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
     }
@@ -76,22 +159,54 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/', request.url));
   }
 
-  // 4. Login page handling
+  // 4. Login page handling (avoid redirect loops when ?reason= is set or D1 revokes token)
   if (pathname.startsWith('/login')) {
-    if (sessionPayload && sessionPayload.sub) {
-      const isExpired = sessionPayload.expiresAt && Date.now() >= new Date(sessionPayload.expiresAt).getTime();
-      if (isExpired) {
+    const reason = request.nextUrl.searchParams.get('reason');
+    if (reason || !sessionPayload || !sessionPayload.sub || typeof sessionPayload.userId !== 'string' || !sessionPayload.userId) {
+      const response = NextResponse.next();
+      if (sessionCookie) {
+        response.cookies.delete('afinapp_session');
+      }
+      return response;
+    }
+
+    const isTokenExpired =
+      sessionPayload.expiresAt && Date.now() >= new Date(sessionPayload.expiresAt).getTime();
+    if (isTokenExpired) {
+      const response = NextResponse.next();
+      response.cookies.delete('afinapp_session');
+      return response;
+    }
+
+    if (isD1Configured()) {
+      try {
+        const dbUser = await queryDbUserStatus(sessionPayload.userId);
+        const expiryMs = dbUser?.expires_at ? new Date(dbUser.expires_at).getTime() : NaN;
+        const activeInDb =
+          Boolean(dbUser) &&
+          dbUser!.status !== 'blocked' &&
+          Number.isFinite(expiryMs) &&
+          expiryMs > Date.now() &&
+          isTokenVersionValid(sessionPayload, dbUser!);
+
+        if (!activeInDb) {
+          const response = NextResponse.next();
+          response.cookies.delete('afinapp_session');
+          return response;
+        }
+      } catch (err) {
+        console.warn('[middleware] No se pudo verificar sesion en /login:', err);
         const response = NextResponse.next();
         response.cookies.delete('afinapp_session');
         return response;
       }
-      return NextResponse.redirect(new URL('/', request.url));
     }
-    return NextResponse.next();
+
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   // 5. Protected main app routes
-  if (!sessionPayload || !sessionPayload.sub) {
+  if (!sessionPayload || !sessionPayload.sub || typeof sessionPayload.userId !== 'string' || !sessionPayload.userId) {
     const response = NextResponse.redirect(new URL('/login', request.url));
     if (sessionCookie) {
       response.cookies.delete('afinapp_session');
@@ -104,15 +219,11 @@ export async function middleware(request: NextRequest) {
     return clearCookieAndRedirect(request, '/login?reason=expired');
   }
 
-  // 7. Verify live account status/revocation in D1 on page navigations
-  if (sessionPayload.userId && isD1Configured() && request.method === 'GET') {
+  // 7. Verify live account status/revocation in D1 on page navigations (fail closed on D1 error)
+  if (isD1Configured() && request.method === 'GET') {
     try {
-      const rows = await executeD1Query(
-        'SELECT status, expires_at FROM users WHERE id = ? LIMIT 1',
-        [sessionPayload.userId]
-      );
-      const dbUser = rows[0] as { status?: string; expires_at?: string } | undefined;
-      if (!dbUser) {
+      const dbUser = await queryDbUserStatus(sessionPayload.userId);
+      if (!dbUser || !isTokenVersionValid(sessionPayload, dbUser)) {
         return clearCookieAndRedirect(request, '/login?reason=ended');
       }
       if (dbUser.status === 'blocked') {
@@ -123,7 +234,8 @@ export async function middleware(request: NextRequest) {
         return clearCookieAndRedirect(request, '/login?reason=expired');
       }
     } catch (err) {
-      console.warn('[middleware] No se pudo verificar estado en D1:', err);
+      console.error('[middleware] Error al verificar estado en D1:', err);
+      return clearCookieAndRedirect(request, '/login?reason=error');
     }
   }
 

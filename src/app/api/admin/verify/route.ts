@@ -12,29 +12,40 @@ export async function OPTIONS(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request.headers);
+    const corsHeaders = getCorsHeaders(request);
     const rateLimit = await checkRateLimitDistributed(`admin_verify_${clientIp}`, 10, 60000);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: 'Demasiados intentos fallidos. Acceso temporalmente bloqueado.' },
-        { status: 429, headers: getCorsHeaders(request) }
+        { status: 429, headers: corsHeaders }
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const key = body.adminKey || request.headers.get('x-admin-key');
+    const body = await request.json().catch(() => null);
+    const rawKey =
+      body && typeof body === 'object' && typeof body.adminKey === 'string'
+        ? body.adminKey
+        : request.headers.get('x-admin-key');
     const secret = getAdminSecret();
 
     if (!secret) {
       return NextResponse.json(
-        { error: 'ADMIN_SECRET no esta configurado en las variables de entorno del servidor.' },
-        { status: 500, headers: getCorsHeaders(request) }
+        { error: 'Configuracion de administrador no disponible en el servidor.' },
+        { status: 503, headers: corsHeaders }
       );
     }
 
-    if (!key || !timingSafeEqualString(key.trim(), secret)) {
+    if (typeof rawKey !== 'string' || !rawKey.trim() || !timingSafeEqualString(rawKey.trim(), secret)) {
+      const failLimit = await checkRateLimitDistributed(`admin_fail_${clientIp}`, 10, 300000);
+      if (!failLimit.allowed) {
+        return NextResponse.json(
+          { error: 'Demasiados intentos fallidos. Acceso temporalmente bloqueado.' },
+          { status: 429, headers: corsHeaders }
+        );
+      }
       return NextResponse.json(
         { error: 'Clave maestra de administrador invalida.' },
-        { status: 401, headers: getCorsHeaders(request) }
+        { status: 401, headers: corsHeaders }
       );
     }
 
@@ -46,8 +57,9 @@ export async function POST(request: NextRequest) {
       { headers: getCorsHeaders(request) }
     );
   } catch (err: any) {
+    console.error('[admin/verify] Error:', err);
     return NextResponse.json(
-      { error: err.message || 'Error en validacion de administrador.' },
+      { error: 'Error en validacion de administrador.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }

@@ -6,11 +6,11 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { BirdState, Bush, FloorCaches, Obstacle, Phase, WinState } from './unit4Types';
 import {
-  BIRD_R, BIRD_X, BASE_INTERVAL, FLAP, FLAP_HOLD, FLAP_ROT, FLOAT_AMP,
+  BIRD_R, BIRD_X, BASE_INTERVAL, FLAP_HOLD, FLAP_ROT, FLOAT_AMP,
   G, MAX_FALL, floorY,
 } from './unit4Config';
 import {
-  interval, moveSpeed, spawnBush, spawnObstacles, speedMult,
+  applyBirdFlap, interval, moveSpeed, spawnBush, spawnObstacles, speedMult,
 } from './unit4Physics';
 import {
   buildCaches, buildRivalBirdPalette, drawBird, drawBush, drawFloor,
@@ -86,9 +86,7 @@ export const Unit4DuelArena: React.FC<Unit4DuelArenaProps> = ({
   const flap = useCallback(() => {
     const canvas = canvasRef.current;
     const h = canvas ? canvas.height : window.innerHeight;
-    birdRef.current.vy = FLAP(h);
-    birdRef.current.lastFlap = performance.now() / 1000;
-    birdRef.current.rot = FLAP_ROT;
+    applyBirdFlap(birdRef.current, h);
     unit4Audio.flap(scoreRef.current);
   }, []);
 

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
 import { d1Db, DuelType } from '@/lib/d1Client';
@@ -9,6 +10,8 @@ const ALLOWED_DUEL_TYPES = new Set<DuelType>([
   'sky_run_duel',
   'rhythm_sphere_duel',
 ]);
+
+const OFFLINE_OPPONENT_MARKERS = new Set(['LOCAL_P2', 'GHOST_RIVAL']);
 
 export async function POST(req: Request) {
   try {
@@ -22,7 +25,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Cuerpo JSON invalido.' }, { status: 400 });
+    }
+
     const {
       challengerCode,
       opponentCode,
@@ -31,7 +38,8 @@ export async function POST(req: Request) {
       opponentScore,
       winnerCode,
       xpAwarded,
-      duelType
+      duelType,
+      roomId
     } = body;
 
     const cleanChallenger = typeof challengerCode === 'string' ? challengerCode.trim().toUpperCase().slice(0, 32) : '';
@@ -42,7 +50,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Faltan datos obligatorios del duelo' }, { status: 400 });
     }
 
-    const duelRecordId = `duel_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const ownership = await d1Db.getOrClaimUserSingerCode(authUser.id, cleanChallenger);
+    if (!ownership.ok) {
+      return NextResponse.json({ error: ownership.error }, { status: 403 });
+    }
+    const authoritativeChallenger = ownership.code;
+    if (authoritativeChallenger === cleanOpponent) {
+      return NextResponse.json({ error: 'No puedes registrar un duelo contra ti mismo.' }, { status: 400 });
+    }
+
+    let verifiedRoom = false;
+    if (typeof roomId === 'string' && roomId.trim()) {
+      const claimedRoom = await d1Db.claimCompletedDuelRoom(
+        roomId.trim(),
+        authoritativeChallenger,
+        cleanOpponent
+      );
+      if (!claimedRoom) {
+        return NextResponse.json(
+          { error: 'Sala de duelo invalida o ya finalizada.' },
+          { status: 403 }
+        );
+      }
+      verifiedRoom = true;
+    } else {
+      const existingRealOpponent = await d1Db.getSinger(cleanOpponent);
+      if (existingRealOpponent || !OFFLINE_OPPONENT_MARKERS.has(cleanOpponent)) {
+        return NextResponse.json(
+          { error: 'Los duelos contra otros usuarios requieren una sala WebRTC verificada.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const duelRecordId = `duel_${crypto.randomUUID()}`;
     const effectiveType: DuelType = ALLOWED_DUEL_TYPES.has(duelType) ? duelType : 'pitch_duel';
     const safeChallengerScore = Number.isFinite(Number(challengerScore))
       ? Math.min(10000, Math.max(0, Math.round(Number(challengerScore))))
@@ -50,26 +91,35 @@ export async function POST(req: Request) {
     const safeOpponentScore = Number.isFinite(Number(opponentScore))
       ? Math.min(10000, Math.max(0, Math.round(Number(opponentScore))))
       : 0;
+    const normalizedWinner =
+      typeof winnerCode === 'string' ? winnerCode.trim().toUpperCase().slice(0, 32) : '';
     const safeWinner =
-      winnerCode === cleanChallenger || winnerCode === cleanOpponent ? winnerCode : cleanChallenger;
+      normalizedWinner === authoritativeChallenger ||
+      normalizedWinner === cleanOpponent ||
+      normalizedWinner === 'TIE'
+        ? normalizedWinner
+        : authoritativeChallenger;
     const safeXp = Number.isFinite(Number(xpAwarded))
-      ? Math.min(100, Math.max(0, Math.round(Number(xpAwarded))))
+      ? Math.min(150, Math.max(0, Math.round(Number(xpAwarded))))
       : 50;
 
-    await d1Db.recordDuel({
-      id: duelRecordId,
-      duel_type: effectiveType,
-      challenger_code: cleanChallenger,
-      opponent_code: cleanOpponent,
-      target_note: cleanNote,
-      challenger_score: safeChallengerScore,
-      opponent_score: safeOpponentScore,
-      winner_code: safeWinner,
-      xp_awarded: safeXp,
-      created_at: new Date().toISOString()
-    });
+    await d1Db.recordDuel(
+      {
+        id: duelRecordId,
+        duel_type: effectiveType,
+        challenger_code: authoritativeChallenger,
+        opponent_code: cleanOpponent,
+        target_note: cleanNote,
+        challenger_score: safeChallengerScore,
+        opponent_score: safeOpponentScore,
+        winner_code: safeWinner,
+        xp_awarded: safeXp,
+        created_at: new Date().toISOString()
+      },
+      { allowOpponentReward: verifiedRoom }
+    );
 
-    const headToHead = await d1Db.getHeadToHead(cleanChallenger, cleanOpponent);
+    const headToHead = await d1Db.getHeadToHead(authoritativeChallenger, cleanOpponent);
 
     return NextResponse.json({
       success: true,

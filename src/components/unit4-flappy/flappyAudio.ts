@@ -14,7 +14,6 @@ import { audioService } from '../../utils/audioService';
 
 let muted = false;
 let master: GainNode | null = null;
-let comp: DynamicsCompressorNode | null = null;
 let outGain: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 let soundActiveUntil = 0;
@@ -503,5 +502,3 @@ export const stopFlappyAmbient = () => {
     // si ya estaban detenidos, nada que limpiar
   }
 };
-
-export const isFlappyAmbientPlaying = () => ambient !== null;

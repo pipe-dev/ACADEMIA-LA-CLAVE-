@@ -99,17 +99,3 @@ export async function uploadAvatarToImgBB(file: File | string): Promise<ImgBBUpl
     error: 'No se pudo procesar ni subir la imagen.',
   };
 }
-
-export function getVocalAvatarUrl(type: string): string {
-  const map: Record<string, string> = {
-    soprano: '/avatars/avatar-soprano.svg',
-    tenor: '/avatars/avatar-tenor.svg',
-    mezzosoprano: '/avatars/avatar-mezzosoprano.svg',
-    baritono: '/avatars/avatar-baritono.svg',
-    contralto: '/avatars/avatar-contralto.svg',
-    bajo: '/avatars/avatar-bajo.svg',
-    armonia: '/avatars/avatar-armonia.svg',
-    acustico: '/avatars/avatar-acustico.svg',
-  };
-  return map[type.toLowerCase()] || map.soprano;
-}

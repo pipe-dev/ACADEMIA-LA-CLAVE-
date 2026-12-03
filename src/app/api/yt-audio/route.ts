@@ -1,8 +1,84 @@
 import { NextResponse } from 'next/server';
 import { execFile } from 'child_process';
-import fs from 'fs';
 import { getAuthUser } from '@/lib/authSession';
+import { getD1EnvVar, isProductionRuntime } from '@/lib/d1Binding';
 import { checkRateLimitDistributed } from '@/lib/securityService';
+
+function isSafePublicHttpsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd')
+    ) {
+      return false;
+    }
+    const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ipv4Match) {
+      const a = Number(ipv4Match[1]);
+      const b = Number(ipv4Match[2]);
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchAudioWithSafeRedirects(
+  startUrl: string,
+  headers: Record<string, string>,
+  maxRedirects = 3
+): Promise<Response | null> {
+  let currentUrl = startUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    if (!isSafePublicHttpsUrl(currentUrl)) {
+      return null;
+    }
+    const res = await fetch(currentUrl, {
+      headers,
+      redirect: 'manual',
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      await res.body?.cancel().catch(() => {});
+      if (!location) return null;
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+    return res;
+  }
+  return null;
+}
+
+function isAllowedAudioMime(rawContentType: string | null): boolean {
+  if (!rawContentType) return false;
+  const mime = rawContentType.split(';')[0].trim().toLowerCase();
+  return (
+    mime.startsWith('audio/') ||
+    mime === 'video/mp4' ||
+    mime === 'application/octet-stream'
+  );
+}
 
 // Caché en memoria acotada para enlaces de streaming directos (evita re-extracción en seek o replay)
 interface CachedAudio {
@@ -185,8 +261,8 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
     return entry;
   }
 
-  // 2. Soporte para microservicio / proxy extractor externo si está configurado en env
-  const proxyBase = (typeof process !== 'undefined' && process.env ? (process.env.YT_AUDIO_PROXY_URL || process.env.NEXT_PUBLIC_YT_AUDIO_PROXY_URL) : undefined);
+  // 2. Soporte para microservicio / proxy extractor externo solo via variable privada de servidor
+  const proxyBase = getD1EnvVar('YT_AUDIO_PROXY_URL') || (typeof process !== 'undefined' && process.env ? process.env.YT_AUDIO_PROXY_URL : undefined);
   if (proxyBase) {
     try {
       const res = await fetch(`${proxyBase.replace(/\/$/, '')}/api/yt-audio-url?videoId=${encodeURIComponent(videoId)}`);
@@ -205,8 +281,8 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
     } catch {}
   }
 
-  // 3. Respaldo local con yt-dlp si child_process y Python están disponibles en el host
-  if (typeof execFile === 'function') {
+  // 3. Respaldo local con yt-dlp solo fuera de runtime de produccion / Cloudflare Workers
+  if (!isProductionRuntime() && typeof execFile === 'function') {
     return new Promise((resolve, reject) => {
       const pythonExe = process.env.PYTHON_PATH || 'python';
 
@@ -288,12 +364,9 @@ export async function GET(req: Request) {
       fetchHeaders['Range'] = rangeHeader;
     }
 
-    let upstreamRes = await fetch(audioInfo.url, {
-      headers: fetchHeaders,
-      redirect: 'follow'
-    });
+    let upstreamRes = await fetchAudioWithSafeRedirects(audioInfo.url, fetchHeaders);
 
-    if (upstreamRes.status === 403) {
+    if (!upstreamRes || upstreamRes.status === 403) {
       audioUrlCache.delete(videoId);
       try {
         const refreshed = await getAudioUrl(videoId, true);
@@ -301,22 +374,35 @@ export async function GET(req: Request) {
           'User-Agent': refreshed.userAgent || fetchHeaders['User-Agent']
         };
         if (rangeHeader) retryHeaders['Range'] = rangeHeader;
-        const retryRes = await fetch(refreshed.url, {
-          headers: retryHeaders,
-          redirect: 'follow'
-        });
-        if (retryRes.ok) {
+        const retryRes = await fetchAudioWithSafeRedirects(refreshed.url, retryHeaders);
+        if (retryRes && retryRes.ok) {
           upstreamRes = retryRes;
         }
       } catch {}
     }
 
+    if (!upstreamRes || !upstreamRes.ok) {
+      await upstreamRes?.body?.cancel().catch(() => {});
+      return NextResponse.json(
+        { error: 'Fuente de audio no disponible.', fallback: true },
+        { status: 502, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    const ct = upstreamRes.headers.get('content-type');
+    if (!isAllowedAudioMime(ct)) {
+      await upstreamRes.body?.cancel().catch(() => {});
+      return NextResponse.json(
+        { error: 'Tipo de contenido multimedia no permitido.', fallback: true },
+        { status: 502, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
     const responseHeaders = new Headers();
     responseHeaders.set('Accept-Ranges', 'bytes');
+    responseHeaders.set('Cache-Control', 'private, no-store');
     responseHeaders.set('Vary', 'Cookie');
-
-    const ct = upstreamRes.headers.get('content-type') || 'audio/mp4';
-    responseHeaders.set('Content-Type', ct);
+    responseHeaders.set('Content-Type', ct!.split(';')[0].trim().toLowerCase());
 
     const cl = upstreamRes.headers.get('content-length');
     if (cl) responseHeaders.set('Content-Length', cl);
@@ -325,6 +411,7 @@ export async function GET(req: Request) {
     if (cr) responseHeaders.set('Content-Range', cr);
 
     if (req.method === 'HEAD') {
+      await upstreamRes.body?.cancel().catch(() => {});
       return new NextResponse(null, {
         status: upstreamRes.status,
         headers: responseHeaders

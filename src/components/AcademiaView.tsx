@@ -1,6 +1,5 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
 import { Unit, LessonNode, UserStats } from '../types';
 import { audioService, playSuccessBellSound } from '../utils/audioService';
 import { MAX_LIVES } from '../utils/livesEngine';

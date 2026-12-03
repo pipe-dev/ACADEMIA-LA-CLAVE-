@@ -5,7 +5,7 @@ import { audioService } from '../utils/audioService';
 import { VocalRangeModal } from './VocalRangeModal';
 import { TunerPitchChallengeView } from './TunerPitchChallengeView';
 import { TunerRhythmView } from './TunerRhythmView';
-import { generateUserNotePool } from '../utils/voicePlaybackService';
+import { generateUserNotePool, getStoredVoiceGender } from '../utils/voicePlaybackService';
 import { generateChallenge, rhythmPatterns } from '../data/tunerLevelsData';
 import {
   LessonModalProps,
@@ -60,13 +60,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     : CLASS_1_QUIZ_QUESTIONS;
 
   // Unit 2 Exam State
-  const gender = useMemo<'masculino' | 'femenino'>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('laclave_voice_gender');
-      if (saved === 'masculino' || saved === 'femenino') return saved;
-    }
-    return 'femenino';
-  }, []);
+  const gender = useMemo<'masculino' | 'femenino'>(() => getStoredVoiceGender('femenino'), []);
 
   const userNotePool = useMemo(() => {
     return generateUserNotePool(userStats?.vocalRangeData, gender);
@@ -135,16 +129,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     setShowQuizResults(true);
   }, []);
 
-  const handleUnit2ExamSuccess = useCallback(() => {
-    audioService.playBadgeUnlockedSound();
-    audioService.playSuccessBellSound();
-    try {
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-    } catch {}
-    triggerStarRatingResults(4);
-  }, [triggerStarRatingResults]);
-
-  const handleUnit3ExamSuccess = useCallback(() => {
+  const handleExamSuccess = useCallback(() => {
     audioService.playBadgeUnlockedSound();
     audioService.playSuccessBellSound();
     try {
@@ -161,9 +146,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       } catch {}
       setUnit3ExamLevelIndex((prev) => prev + 1);
     } else {
-      handleUnit3ExamSuccess();
+      handleExamSuccess();
     }
-  }, [unit3ExamLevelIndex, handleUnit3ExamSuccess]);
+  }, [unit3ExamLevelIndex, handleExamSuccess]);
 
   const handleSelectAnswer = (questionIdx: number, optIdx: number) => {
     audioService.playClickSound();
@@ -371,7 +356,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       toleranceCents={45}
                       gender={gender}
                       vocalRangeData={userStats?.vocalRangeData}
-                      onSuccess={handleUnit2ExamSuccess}
+                      onSuccess={handleExamSuccess}
                     />
                   </div>
                 ) : isUnit3Exam && !showQuizResults ? (

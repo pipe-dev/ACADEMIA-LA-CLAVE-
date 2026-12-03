@@ -6,7 +6,6 @@ import {
   applyLifeDeduction,
   applyLifeAward,
   applyLifePurchase,
-  MAX_LIVES,
   RECHARGE_INTERVAL_MS
 } from '../livesEngine';
 import { UserStats } from '../../types';

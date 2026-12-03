@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Sparkles, Trophy, Lock, Share2 } from 'lucide-react';
+import { X, Trophy, Lock, Share2 } from 'lucide-react';
 import { Badge } from '../../types';
 import { audioService } from '../../utils/audioService';
 import { getBadgeIcon } from './ProgresoChartsTooltips';

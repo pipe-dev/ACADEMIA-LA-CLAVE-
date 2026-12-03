@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useEffect, useRef} from 'react';
+import {useCallback, useRef} from 'react';
 import { audioService } from './audioService';
 
 export type CharacterId = 'morado' | 'fucsia' | 'amarillo' | 'naranja';
@@ -166,7 +166,6 @@ export interface UseJellyAsmrAudioReturn {
   playErrorGlitch: () => void;
 }
 
-let globalAudioCtx: AudioContext | null = null;
 let isAsmrSilentUnlocked = false;
 
 function unlockWebAudio(ctx: AudioContext) {

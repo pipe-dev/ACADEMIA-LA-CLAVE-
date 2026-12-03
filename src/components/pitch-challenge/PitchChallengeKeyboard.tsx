@@ -6,7 +6,8 @@ import {
   voicePlayback,
   NoteInfo,
   ChromaticNoteButtonInfo,
-  getComfortableChromaticNotes
+  getComfortableChromaticNotes,
+  getBlackKeyPositions
 } from '../../utils/voicePlaybackService';
 
 export interface PitchChallengeKeyboardProps {
@@ -36,13 +37,7 @@ export const PitchChallengeKeyboard: React.FC<PitchChallengeKeyboardProps> = ({
   const { naturalNotes, sharpNotes } = chromaticData;
 
   const blackKeyPositions = useMemo(
-    () => [
-      { note: sharpNotes[0], left: '14.2857%' }, // DO#
-      { note: sharpNotes[1], left: '28.5714%' }, // RE#
-      { note: sharpNotes[2], left: '57.1428%' }, // FA#
-      { note: sharpNotes[3], left: '71.4285%' }, // SOL#
-      { note: sharpNotes[4], left: '85.7142%' }  // LA#
-    ],
+    () => getBlackKeyPositions(sharpNotes),
     [sharpNotes]
   );
 

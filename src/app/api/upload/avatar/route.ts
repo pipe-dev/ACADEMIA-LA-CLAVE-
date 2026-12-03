@@ -1,8 +1,9 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
-import { verifyAdminRequest } from '@/lib/adminAuth';
+import { requireAdminAuth } from '@/lib/adminAuth';
 import { getD1EnvVar } from '@/lib/d1Binding';
-import { checkRateLimitDistributed, getClientIp } from '@/lib/securityService';
+import { checkRateLimitDistributed } from '@/lib/securityService';
 import { detectImageMagicBytes, scanImageBufferForMaliciousPayload } from '@/utils/imageSecurity';
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -36,25 +37,30 @@ async function uploadToImgBB(apiKey: string, base64Data: string, safeName: strin
 export async function POST(request: NextRequest) {
   try {
     const authUser = await getAuthUser(request);
-    const isAdmin = verifyAdminRequest(request);
-    if (!authUser && !isAdmin) {
-      return NextResponse.json(
-        { error: 'No autenticado. Inicia sesión para subir tu foto de perfil.' },
-        { status: 401 }
+    if (!authUser) {
+      const hasAdminHeader = Boolean(
+        request.headers.get('x-admin-key') || request.headers.get('authorization')?.startsWith('Bearer ')
       );
+      if (hasAdminHeader) {
+        const adminErr = await requireAdminAuth(request, { scope: 'upload_avatar', maxRequests: 60, windowMs: 60000 });
+        if (adminErr) return adminErr;
+      } else {
+        return NextResponse.json(
+          { error: 'No autenticado. Inicia sesión para subir tu foto de perfil.' },
+          { status: 401 }
+        );
+      }
+    } else {
+      const rateLimit = await checkRateLimitDistributed(`upload_avatar_${authUser.id}`, 20, 60000);
+      if (!rateLimit.allowed) {
+        return NextResponse.json(
+          { error: 'Demasiadas solicitudes de subida. Intenta nuevamente en un momento.' },
+          { status: 429 }
+        );
+      }
     }
 
-    const clientIp = getClientIp(request.headers);
-    const rateKey = authUser ? `upload_avatar_${authUser.id}` : `upload_avatar_ip_${clientIp}`;
-    const rateLimit = await checkRateLimitDistributed(rateKey, 20, 60000);
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { error: 'Demasiadas solicitudes de subida. Intenta nuevamente en un momento.' },
-        { status: 429 }
-      );
-    }
-
-    const imgbbKey = (getD1EnvVar('IMGBB_API_KEY') || process.env.IMGBB_API_KEY || '').trim();
+    const imgbbKey = (getD1EnvVar('IMGBB_API_KEY') || '').trim();
     if (!imgbbKey) {
       return NextResponse.json(
         {
@@ -77,32 +83,49 @@ export async function POST(request: NextRequest) {
     const contentType = request.headers.get('content-type') || '';
 
     if (contentType.includes('multipart/form-data')) {
-      const formData = await request.formData();
-      const file = formData.get('image') as File | null;
-      if (!file) {
+      const formData = await request.formData().catch(() => null);
+      if (!formData) {
         return NextResponse.json(
-          { error: 'No se seleccionó ninguna imagen.' },
+          { error: 'Cuerpo multipart invalido.' },
           { status: 400 }
         );
       }
-      if (typeof file.size === 'number' && file.size > MAX_AVATAR_BYTES) {
+      const rawEntry = formData.get('image');
+      if (!(rawEntry instanceof File)) {
+        return NextResponse.json(
+          { error: 'No se seleccionó ninguna imagen válida.' },
+          { status: 400 }
+        );
+      }
+      if (typeof rawEntry.size === 'number' && rawEntry.size > MAX_AVATAR_BYTES) {
         return NextResponse.json(
           { error: 'La imagen excede el límite máximo permitido de 5 MB.' },
           { status: 413 }
         );
       }
-      const arrayBuf = await file.arrayBuffer();
+      const arrayBuf = await rawEntry.arrayBuffer();
       imageBuffer = Buffer.from(arrayBuf);
     } else {
-      const body = await request.json().catch(() => ({}));
-      const base64Image = body.image;
+      const body = await request.json().catch(() => null);
+      const base64Image = body && typeof body === 'object' ? (body as any).image : null;
       if (!base64Image || typeof base64Image !== 'string') {
         return NextResponse.json(
           { error: 'No se enviaron datos de imagen válidos.' },
           { status: 400 }
         );
       }
-      const cleanBase64 = base64Image.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+      const trimmedImage = base64Image.trim();
+      const dataUriMatch = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(trimmedImage);
+      const rawBase64Match = !trimmedImage.startsWith('data:') && /^[A-Za-z0-9+/]+={0,2}$/.test(trimmedImage)
+        ? trimmedImage
+        : null;
+      const cleanBase64 = dataUriMatch ? dataUriMatch[2] : rawBase64Match;
+      if (!cleanBase64 || cleanBase64.length % 4 !== 0) {
+        return NextResponse.json(
+          { error: 'Formato base64 de imagen inválido o tipo MIME no permitido.' },
+          { status: 400 }
+        );
+      }
       if (cleanBase64.length > MAX_BASE64_CHARS) {
         return NextResponse.json(
           { error: 'La imagen excede el límite máximo permitido de 5 MB.' },
@@ -139,7 +162,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Generar nombre de archivo aleatorio y seguro
-    const safeName = `avatar_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const safeName = `avatar_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
     const base64Payload = imageBuffer.toString('base64');
 
     // 5. Transmitir a ImgBB

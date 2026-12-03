@@ -6,6 +6,7 @@ import {
   getComfortableChromaticNotes,
   generateUserNotePool,
   getChromaticNoteByMidi,
+  getStoredVoiceGender,
   voicePlayback,
   ChromaticNoteButtonInfo,
 } from '../utils/voicePlaybackService';
@@ -63,13 +64,7 @@ function resolveGender(classification: string, stats?: any): 'masculino' | 'feme
   if (stats?.vocalRangeData?.gender === 'masculino' || stats?.vocalRangeData?.gender === 'femenino') {
     return stats.vocalRangeData.gender;
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const g = localStorage.getItem('laclave_voice_gender');
-      if (g === 'masculino' || g === 'femenino') return g;
-    } catch {}
-  }
-  return 'masculino';
+  return getStoredVoiceGender('masculino');
 }
 
 function resolveRangeData(classification: string, gender: 'masculino' | 'femenino', stats?: any): VocalRangeSavedData {

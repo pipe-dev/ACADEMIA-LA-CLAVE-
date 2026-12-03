@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { UserStats } from '../types';
 import { audioService } from '../utils/audioService';
-import { generateUserNotePool, NoteInfo } from '../utils/voicePlaybackService';
+import { generateUserNotePool, getChromaticNoteByMidi, getStoredVoiceGender, NoteInfo } from '../utils/voicePlaybackService';
 import {
   ChallengeDifficulty,
   rhythmPatterns,
@@ -63,6 +63,11 @@ interface RhythmChallenge {
   pattern: { time: number; instrument: 'clap' | 'kick' }[];
 }
 
+function buildMelodyNotes(melodyItems: readonly { midi: number }[], pool: NoteInfo[]): NoteInfo[] {
+  const baseMidi = pool[Math.floor(pool.length / 2)]?.midi || 60;
+  return melodyItems.map((item) => getChromaticNoteByMidi(baseMidi + (item.midi - 60)));
+}
+
 /**
  * Generates specifically level 4, 5, or 6 of Modo Fácil
  */
@@ -72,16 +77,7 @@ function getFacilPitchLevel(lvl: 4 | 5 | 6, pool: NoteInfo[]): PitchChallenge {
 
   if (lvl === 4) {
     // Modo Fácil • Nivel 4: Melodía Estrellita (Twinkle)
-    const m = melodies.twinkle;
-    const baseMidi = pool[Math.floor(pool.length / 2)]?.midi || 60;
-    notes = m.map(item => {
-      const midi = baseMidi + (item.midi - 60);
-      const name = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'][midi % 12];
-      const letter = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][midi % 12];
-      const octave = Math.floor(midi / 12) - 1;
-      const frequency = Math.round(440 * Math.pow(2, (midi - 69) / 12) * 100) / 100;
-      return { name, letter, octave, frequency, fullName: `${name}${octave}`, midi };
-    });
+    notes = buildMelodyNotes(melodies.twinkle, pool);
     subtitle = 'Melodía: Estrellita';
   } else if (lvl === 5) {
     // Modo Fácil • Nivel 5: Reto de 5 notas en escala
@@ -89,16 +85,7 @@ function getFacilPitchLevel(lvl: 4 | 5 | 6, pool: NoteInfo[]): PitchChallenge {
     subtitle = 'Escala de 5 Notas';
   } else {
     // Modo Fácil • Nivel 6: Melodía Mary Had a Little Lamb
-    const m = melodies.maryHadALamb;
-    const baseMidi = pool[Math.floor(pool.length / 2)]?.midi || 60;
-    notes = m.map(item => {
-      const midi = baseMidi + (item.midi - 60);
-      const name = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'][midi % 12];
-      const letter = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][midi % 12];
-      const octave = Math.floor(midi / 12) - 1;
-      const frequency = Math.round(440 * Math.pow(2, (midi - 69) / 12) * 100) / 100;
-      return { name, letter, octave, frequency, fullName: `${name}${octave}`, midi };
-    });
+    notes = buildMelodyNotes(melodies.maryHadALamb, pool);
     subtitle = 'Melodía: Mary Had A Lamb';
   }
 
@@ -155,13 +142,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
   ], []);
 
   // Adapt to user's vocal range pool & gender
-  const gender = useMemo<'masculino' | 'femenino'>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('laclave_voice_gender');
-      if (saved === 'masculino' || saved === 'femenino') return saved;
-    }
-    return 'femenino';
-  }, []);
+  const gender = useMemo<'masculino' | 'femenino'>(() => getStoredVoiceGender('femenino'), []);
 
   const userNotePool = useMemo(() => {
     return generateUserNotePool(userStats.vocalRangeData, gender);

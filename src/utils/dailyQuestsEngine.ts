@@ -298,18 +298,3 @@ export function subscribeQuestEvent(
   window.addEventListener('laclave_quest_event', handler);
   return () => window.removeEventListener('laclave_quest_event', handler);
 }
-
-// Formateador de tiempo restante hasta la medianoche
-export function getTimeUntilMidnight(): { hours: number; minutes: number; formatted: string } {
-  const now = new Date();
-  const midnight = new Date(now);
-  midnight.setHours(24, 0, 0, 0);
-  const diffMs = Math.max(0, midnight.getTime() - now.getTime());
-  const hours = Math.floor(diffMs / (1000 * 60 * 60));
-  const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
-  return {
-    hours,
-    minutes,
-    formatted: `${hours}h ${minutes}m`,
-  };
-}

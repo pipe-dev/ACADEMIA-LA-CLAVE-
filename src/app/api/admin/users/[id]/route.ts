@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminRequest, getCorsHeaders } from '@/lib/adminAuth';
-import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
+import { requireAdminAuth, getCorsHeaders } from '@/lib/adminAuth';
+import { userDb, computeUserEffectiveStatus, DuplicateEmailError } from '@/lib/userDb';
 import { sanitizeString, sanitizeEmail, sanitizeAccessKey } from '@/lib/securityService';
 import { LEVEL_TIERS, MAX_APP_LEVEL, calculateLevelFromXP, getLevelTitle } from '@/utils/levelHelper';
 
@@ -65,9 +65,8 @@ export async function OPTIONS(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
-  if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
-  }
+  const authError = await requireAdminAuth(request, { scope: 'admin_user_patch', maxRequests: 60, windowMs: 60000 });
+  if (authError) return authError;
 
   try {
     const { id } = await context.params;
@@ -85,40 +84,68 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     let updated = null;
 
     if (action === 'renew') {
-      const additionalDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
+      if (days !== undefined && (typeof days !== 'number' || !Number.isFinite(days) || days <= 0 || days > 3650)) {
+        return NextResponse.json({ error: 'days debe ser un número entre 1 y 3650.' }, { status: 400, headers: getCorsHeaders(request) });
+      }
+      const additionalDays = typeof days === 'number' ? Math.floor(days) : 30;
       updated = await userDb.renewUser(id, additionalDays);
     } else if (action === 'toggle_block') {
       updated = await userDb.toggleUserBlock(id);
     } else {
       const sanitizedUpdates: Record<string, any> = {};
-      if (updates.name !== undefined) sanitizedUpdates.name = sanitizeString(updates.name, 80);
+      if (updates.name !== undefined) {
+        const cleanName = sanitizeString(updates.name, 80);
+        if (!cleanName) {
+          return NextResponse.json({ error: 'El nombre no puede quedar vacio.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
+        sanitizedUpdates.name = cleanName;
+      }
       if (updates.notes !== undefined) sanitizedUpdates.notes = sanitizeString(updates.notes, 500);
-      if (updates.email !== undefined) sanitizedUpdates.email = sanitizeEmail(updates.email);
-      if (updates.access_key !== undefined) sanitizedUpdates.access_key = sanitizeAccessKey(updates.access_key);
-      if (updates.status !== undefined && (updates.status === 'active' || updates.status === 'blocked')) {
+      if (updates.email !== undefined) {
+        const cleanEmail = sanitizeEmail(updates.email);
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return NextResponse.json({ error: 'El correo electronico es invalido.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
+        sanitizedUpdates.email = cleanEmail;
+      }
+      if (updates.access_key !== undefined) {
+        const cleanKey = sanitizeAccessKey(updates.access_key);
+        if (!cleanKey) {
+          return NextResponse.json({ error: 'La clave de acceso no puede quedar vacia.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
+        sanitizedUpdates.access_key = cleanKey;
+      }
+      if (updates.status !== undefined) {
+        if (updates.status !== 'active' && updates.status !== 'blocked') {
+          return NextResponse.json({ error: 'Estado de usuario invalido.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
         sanitizedUpdates.status = updates.status;
       }
-      if (updates.role !== undefined && (updates.role === 'student' || updates.role === 'admin')) {
+      if (updates.role !== undefined) {
+        if (updates.role !== 'student' && updates.role !== 'admin') {
+          return NextResponse.json({ error: 'Rol de usuario invalido.' }, { status: 400, headers: getCorsHeaders(request) });
+        }
         sanitizedUpdates.role = updates.role;
       }
 
       // Sumatoria acumulativa de dias cuando hay dias restantes
       if (updates.addDays !== undefined) {
         const parsedAddDays = parseFiniteInt(updates.addDays);
-        if (parsedAddDays === null || parsedAddDays <= 0) {
-          return NextResponse.json({ error: 'addDays debe ser un entero positivo válido.' }, { status: 400, headers: getCorsHeaders(request) });
+        if (parsedAddDays === null || parsedAddDays <= 0 || parsedAddDays > 3650) {
+          return NextResponse.json({ error: 'addDays debe ser un entero positivo entre 1 y 3650.' }, { status: 400, headers: getCorsHeaders(request) });
         }
         const currentExpiry = new Date(user.expires_at).getTime();
         const now = Date.now();
         const baseTime = Number.isFinite(currentExpiry) && currentExpiry > now ? currentExpiry : now;
         sanitizedUpdates.expires_at = new Date(
-          baseTime + Math.min(3650, parsedAddDays) * 24 * 60 * 60 * 1000
+          baseTime + parsedAddDays * 24 * 60 * 60 * 1000
         ).toISOString();
         sanitizedUpdates.status = 'active';
       } else if (updates.expires_at !== undefined && updates.expires_at !== null && updates.expires_at !== '') {
         const parsedExpiry = new Date(updates.expires_at);
-        if (Number.isNaN(parsedExpiry.getTime())) {
-          return NextResponse.json({ error: 'Fecha de expiración (expires_at) inválida.' }, { status: 400, headers: getCorsHeaders(request) });
+        const maxExpiryMs = Date.now() + 3650 * 24 * 60 * 60 * 1000;
+        if (Number.isNaN(parsedExpiry.getTime()) || parsedExpiry.getTime() > maxExpiryMs) {
+          return NextResponse.json({ error: 'Fecha de expiración (expires_at) inválida o fuera de rango.' }, { status: 400, headers: getCorsHeaders(request) });
         }
         sanitizedUpdates.expires_at = parsedExpiry.toISOString();
       }
@@ -135,22 +162,22 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (hasProgressUpdates) {
         if (updates.xp !== undefined) {
           const parsedXp = parseFiniteInt(updates.xp);
-          if (parsedXp === null || parsedXp < 0) {
-            return NextResponse.json({ error: 'El valor de xp debe ser un número >= 0.' }, { status: 400, headers: getCorsHeaders(request) });
+          if (parsedXp === null || parsedXp < 0 || parsedXp > 1_000_000) {
+            return NextResponse.json({ error: 'El valor de xp debe ser un número entre 0 y 1000000.' }, { status: 400, headers: getCorsHeaders(request) });
           }
           nextXp = parsedXp;
         }
         if (updates.level !== undefined) {
           const parsedLevel = parseFiniteInt(updates.level);
-          if (parsedLevel === null || parsedLevel < 1) {
-            return NextResponse.json({ error: 'El valor de level debe ser un número >= 1.' }, { status: 400, headers: getCorsHeaders(request) });
+          if (parsedLevel === null || parsedLevel < 1 || parsedLevel > MAX_APP_LEVEL) {
+            return NextResponse.json({ error: `El valor de level debe estar entre 1 y ${MAX_APP_LEVEL}.` }, { status: 400, headers: getCorsHeaders(request) });
           }
-          nextLevel = Math.min(MAX_APP_LEVEL, parsedLevel);
+          nextLevel = parsedLevel;
         }
         if (updates.streak !== undefined) {
           const parsedStreak = parseFiniteInt(updates.streak);
-          if (parsedStreak === null || parsedStreak < 0) {
-            return NextResponse.json({ error: 'El valor de streak debe ser un número >= 0.' }, { status: 400, headers: getCorsHeaders(request) });
+          if (parsedStreak === null || parsedStreak < 0 || parsedStreak > 10_000) {
+            return NextResponse.json({ error: 'El valor de streak debe ser un número entre 0 y 10000.' }, { status: 400, headers: getCorsHeaders(request) });
           }
           nextStreak = parsedStreak;
         }
@@ -211,17 +238,23 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       },
     }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
+    if (err instanceof DuplicateEmailError) {
+      return NextResponse.json(
+        { error: err.message },
+        { status: 409, headers: getCorsHeaders(request) }
+      );
+    }
+    console.error('[admin/users PATCH] Error:', err);
     return NextResponse.json(
-      { error: err.message || 'Error al actualizar usuario.' },
+      { error: 'Error al actualizar usuario.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }
 }
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
-  if (!verifyAdminRequest(request)) {
-    return NextResponse.json({ error: 'No autorizado como administrador.' }, { status: 401, headers: getCorsHeaders(request) });
-  }
+  const authError = await requireAdminAuth(request, { scope: 'admin_user_delete', maxRequests: 30, windowMs: 60000 });
+  if (authError) return authError;
 
   try {
     const { id } = await context.params;
@@ -237,8 +270,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       message: 'Usuario eliminado exitosamente.',
     }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
+    console.error('[admin/users DELETE] Error:', err);
     return NextResponse.json(
-      { error: err.message || 'Error al eliminar usuario.' },
+      { error: 'Error al eliminar usuario.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }

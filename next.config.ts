@@ -7,6 +7,9 @@ try {
 } catch {}
 
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: 'security',
+  },
   env: {
     NEXT_PUBLIC_APP_VERSION: 'v1.0.74',
     NEXT_PUBLIC_GIT_COMMIT: gitCommit,
@@ -18,7 +21,15 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   productionBrowserSourceMaps: false,
   outputFileTracingExcludes: {
-    '*': ['**/*.js.map', '**/*.mjs.map'],
+    '*': [
+      '**/*.js.map',
+      '**/*.mjs.map',
+      'data/**',
+      'admin.html',
+      'public/admin.html',
+      'scratch/**',
+      'publicidad/**',
+    ],
   },
   typescript: {
     ignoreBuildErrors: false,
@@ -77,7 +88,7 @@ const nextConfig: NextConfig = {
       },
       {
         key: 'Permissions-Policy',
-        value: 'camera=(), microphone=(self "https://www.youtube.com"), geolocation=()',
+        value: 'camera=(), microphone=(self), geolocation=()',
       },
       ...(isProd
         ? [
@@ -98,7 +109,19 @@ const nextConfig: NextConfig = {
     ];
 
     const adminSecurityHeaders = [
-      ...commonSecurityHeaders,
+      ...commonSecurityHeaders.filter((h) => h.key !== 'X-Frame-Options'),
+      {
+        key: 'X-Frame-Options',
+        value: 'DENY',
+      },
+      {
+        key: 'X-Robots-Tag',
+        value: 'noindex, nofollow',
+      },
+      {
+        key: 'Cache-Control',
+        value: 'no-store, no-cache, must-revalidate, private',
+      },
       {
         key: 'Content-Security-Policy',
         value: buildCsp(true),

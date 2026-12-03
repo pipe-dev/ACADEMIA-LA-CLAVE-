@@ -320,67 +320,6 @@ export async function scheduleLocalPracticeAlarm(
  * Sync user progress data, rankings, and quest challenges in the background
  * even when the application is entirely closed.
  */
-export async function syncUserProgressBackgroundFetch(): Promise<boolean> {
-  if (!('serviceWorker' in navigator)) return false;
-
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const fetchId = 'progress-sync-' + Date.now();
-    const urls = ['/manifest.json']; // Asset fetch to trigger SW backgroundfetch pipeline
-
-    if ('backgroundFetch' in reg) {
-      const bgFetch = await (reg as any).backgroundFetch.fetch(fetchId, urls, {
-        title: 'Sincronizando Progreso y Desafíos de Canto',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
-        downloadTotal: 100 * 1024
-      });
-      logger.info('PWA', 'Background Fetch de progreso registrado con éxito:', bgFetch.id);
-      localStorage.setItem('laclave_last_bg_fetch_sync', new Date().toISOString());
-      return true;
-    } else {
-      // Fallback: Standard fetch & store sync timestamp
-      localStorage.setItem('laclave_last_bg_fetch_sync', new Date().toISOString());
-      return true;
-    }
-  } catch (err) {
-    logger.warn('PWA', 'Error registrando Background Fetch para progreso', err);
-    return false;
-  }
-}
-
-export async function startBackgroundFetchDownload(
-  id: string,
-  urls: string[],
-  title: string
-): Promise<boolean> {
-  if (!('serviceWorker' in navigator)) {
-    alert('Service Worker no está soportado.');
-    return false;
-  }
-
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    if ('backgroundFetch' in reg) {
-      const bgFetch = await (reg as any).backgroundFetch.fetch(id, urls, {
-        title: title,
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
-        downloadTotal: 2 * 1024 * 1024 // 2MB estimated
-      });
-
-      console.log('[PWA] Background Fetch iniciado:', bgFetch);
-      return true;
-    } else {
-      console.log('[PWA] Background Fetch no soportado directamente por el navegador, descargando vía Cache API estándar.');
-      // Zero cache: direct fetch only
-      await Promise.all(urls.map((u) => fetch(u).catch(() => {})));
-      return true;
-    }
-  } catch (err) {
-    console.warn('[PWA] Error iniciando Background Fetch:', err);
-    return false;
-  }
-}
-
 /**
  * 7. Web Share Target Reader
  * Reads incoming content shared into La Clave from other apps (WhatsApp, Chrome, YouTube, etc.)

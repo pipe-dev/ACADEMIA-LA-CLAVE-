@@ -1,4 +1,6 @@
-# Design: License Key Access Lock via Google Sheets & JWT
+# [ARCHIVADO / OBSOLETO] Design: License Key Access Lock via Google Sheets & JWT
+
+> **Estado histórico:** Esta arquitectura basada en Google Sheets y Google Apps Script (`LICENSE_APPS_SCRIPT_URL`) quedó obsoleta y fue reemplazada por **Cloudflare D1 + cookies de sesión JWT** (`src/lib/d1Binding.ts`, `src/lib/userDb.ts`, `src/lib/authSession.ts`). Se conserva este documento únicamente como referencia histórica del diseño inicial.
 
 ## Goal
 Implement a secure, scalable, and 100% free license lock system to monetize the application. Only users with a valid username and active access key registered in a Google Sheet can use the application.

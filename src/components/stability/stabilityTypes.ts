@@ -1,5 +1,3 @@
-import { ChromaticNoteButtonInfo } from '../../utils/voicePlaybackService';
-
 export interface SavedVocalRangeData {
   noteMin?: string;
   noteMax?: string;

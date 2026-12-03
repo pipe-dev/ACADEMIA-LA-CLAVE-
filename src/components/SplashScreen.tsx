@@ -2,8 +2,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Lightbulb, DownloadCloud, CheckCircle2, User, Camera, ArrowRight, Mic, Loader2 } from 'lucide-react';
-// Caching removed
-import { SONGS_DATABASE } from '../data/academyData';
 import { DEFAULT_VOCAL_AVATARS } from './friends/friendsTypes';
 import { UserStats } from '../types';
 import { uploadAvatarToImgBB } from '../utils/imgbbHelper';
@@ -120,12 +118,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   const preloadTimedOutRef = useRef(false);
   const progressRef = useRef(0);
   const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localPreviewBlobRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
       if (finishTimerRef.current) {
         clearTimeout(finishTimerRef.current);
         finishTimerRef.current = null;
+      }
+      if (localPreviewBlobRef.current) {
+        URL.revokeObjectURL(localPreviewBlobRef.current);
+        localPreviewBlobRef.current = null;
       }
     };
   }, []);
@@ -285,7 +288,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       return;
     }
 
+    if (localPreviewBlobRef.current) {
+      URL.revokeObjectURL(localPreviewBlobRef.current);
+    }
     const localPreviewUrl = URL.createObjectURL(file);
+    localPreviewBlobRef.current = localPreviewUrl;
     setSelectedAvatar(localPreviewUrl);
     setIsUploading(true);
 
@@ -293,12 +300,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       try {
         const res = await uploadAvatarToImgBB(file);
         if (res?.url) {
+          if (localPreviewBlobRef.current === localPreviewUrl) {
+            URL.revokeObjectURL(localPreviewUrl);
+            localPreviewBlobRef.current = null;
+          }
           setSelectedAvatar(res.url);
           return res.url;
         }
-        return localPreviewUrl;
+        return null;
       } catch {
-        return localPreviewUrl;
+        return null;
       } finally {
         setIsUploading(false);
       }
@@ -314,6 +325,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         const uploadedUrl = await pendingUploadRef.current;
         if (uploadedUrl) finalAvatar = uploadedUrl;
       } catch {}
+    }
+
+    if (!finalAvatar || finalAvatar.startsWith('blob:')) {
+      finalAvatar = initialAvatar && !initialAvatar.startsWith('blob:')
+        ? initialAvatar
+        : DEFAULT_VOCAL_AVATARS[0].url;
+    }
+
+    if (localPreviewBlobRef.current) {
+      URL.revokeObjectURL(localPreviewBlobRef.current);
+      localPreviewBlobRef.current = null;
     }
 
     if (onUpdateStats) onUpdateStats({ avatarUrl: finalAvatar, name: userName });

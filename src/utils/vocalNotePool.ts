@@ -148,6 +148,21 @@ interface UserRangeWindow {
 }
 
 /**
+ * Reads the persisted voice gender from localStorage safely, falling back to defaultGender.
+ */
+export function getStoredVoiceGender(
+  defaultGender: 'masculino' | 'femenino' = 'femenino'
+): 'masculino' | 'femenino' {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('laclave_voice_gender');
+      if (saved === 'masculino' || saved === 'femenino') return saved;
+    } catch {}
+  }
+  return defaultGender;
+}
+
+/**
  * Resolves the active gender: explicit rangeData.gender > classification (male voices) > localStorage > default.
  */
 function resolveVoiceGender(
@@ -161,13 +176,7 @@ function resolveVoiceGender(
   if (rangeData?.classification === 'Contralto' || rangeData?.classification === 'Mezzosoprano' || rangeData?.classification === 'Soprano') {
     return 'femenino';
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('laclave_voice_gender');
-      if (saved === 'masculino' || saved === 'femenino') return saved;
-    } catch {}
-  }
-  return gender;
+  return getStoredVoiceGender(gender);
 }
 
 /**
@@ -365,4 +374,16 @@ export function getComfortableSolfegeNotes(
   gender: 'masculino' | 'femenino' = 'femenino'
 ): SolfegeButtonInfo[] {
   return getComfortableChromaticNotes(rangeData, gender).allNotes;
+}
+
+const BLACK_KEY_LEFT_PERCENTAGES = [
+  '14.2857%',
+  '28.5714%',
+  '57.1428%',
+  '71.4285%',
+  '85.7142%',
+] as const;
+
+export function getBlackKeyPositions<T>(sharpNotes: T[]): { note: T | undefined; left: string }[] {
+  return BLACK_KEY_LEFT_PERCENTAGES.map((left, idx) => ({ note: sharpNotes[idx], left }));
 }

@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyJwt, getJwtSecret } from '@/lib/jwt';
-import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
-
-
+import { resolveAuthenticatedSession } from '@/lib/authSession';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,41 +9,38 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ authenticated: false, reason: 'no_session' }, { status: 401 });
     }
 
-    const payload = await verifyJwt(sessionCookie, getJwtSecret());
-    if (!payload || !payload.sub) {
-      const res = NextResponse.json({ authenticated: false, reason: 'invalid_token' }, { status: 401 });
+    const resolution = await resolveAuthenticatedSession(sessionCookie);
+
+    if (!resolution.authenticated) {
+      if (resolution.reason === 'blocked') {
+        const res = NextResponse.json({
+          authenticated: false,
+          reason: 'blocked',
+          message: 'Tu cuenta ha sido suspendida por la administracion.',
+        }, { status: 403 });
+        res.cookies.delete('afinapp_session');
+        return res;
+      }
+
+      if (resolution.reason === 'expired') {
+        const res = NextResponse.json({
+          authenticated: false,
+          reason: 'expired',
+          message: 'Tu suscripcion ha finalizado. Renueva para continuar.',
+        }, { status: 403 });
+        res.cookies.delete('afinapp_session');
+        return res;
+      }
+
+      const res = NextResponse.json(
+        { authenticated: false, reason: resolution.reason },
+        { status: 401 }
+      );
       res.cookies.delete('afinapp_session');
       return res;
     }
 
-    const user = await userDb.getUserByEmail(payload.sub);
-    if (!user) {
-      const res = NextResponse.json({ authenticated: false, reason: 'user_not_found' }, { status: 401 });
-      res.cookies.delete('afinapp_session');
-      return res;
-    }
-
-    const statusInfo = computeUserEffectiveStatus(user);
-
-    if (statusInfo.isBlocked) {
-      const res = NextResponse.json({
-        authenticated: false,
-        reason: 'blocked',
-        message: 'Tu cuenta ha sido suspendida por la administracion.',
-      }, { status: 403 });
-      res.cookies.delete('afinapp_session');
-      return res;
-    }
-
-    if (statusInfo.isExpired) {
-      const res = NextResponse.json({
-        authenticated: false,
-        reason: 'expired',
-        message: 'Tu suscripcion ha finalizado. Renueva para continuar.',
-      }, { status: 403 });
-      res.cookies.delete('afinapp_session');
-      return res;
-    }
+    const { user, statusInfo } = resolution;
 
     return NextResponse.json({
       authenticated: true,
@@ -61,13 +55,13 @@ export async function GET(request: NextRequest) {
       },
     }, {
       headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'Cache-Control': 'no-store, no-cache, must-revalidate, private',
       }
     });
   } catch (err: any) {
     console.error('Session check error:', err);
     return NextResponse.json(
-      { authenticated: false, reason: 'error', error: err.message },
+      { authenticated: false, reason: 'error' },
       { status: 500 }
     );
   }

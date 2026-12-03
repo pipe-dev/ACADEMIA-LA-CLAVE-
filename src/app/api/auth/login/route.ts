@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { signJwt, getJwtSecret } from '@/lib/jwt';
+import { isProductionRuntime } from '@/lib/d1Binding';
 import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
 import { checkRateLimitDistributed, getClientIp, sanitizeEmail, timingSafeEqualString } from '@/lib/securityService';
 
@@ -25,13 +26,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (rawUsername.length > 150 || rawKey.length > 200) {
+      return NextResponse.json(
+        { error: 'Credenciales exceden la longitud permitida.' },
+        { status: 400 }
+      );
+    }
+
     const cleanUsername = sanitizeEmail(rawUsername);
+    const normalizedLookupKey = rawUsername.trim().toLowerCase().slice(0, 80);
     const cleanKey = rawKey.trim();
 
-    if (!cleanUsername || !cleanKey) {
+    if (!cleanUsername || !normalizedLookupKey || !cleanKey) {
       return NextResponse.json(
         { error: 'Usuario y clave de acceso requeridos.' },
         { status: 400 }
+      );
+    }
+
+    // Per-lookup distributed throttle before alias resolution to curb distributed brute-force
+    const lookupRate = await checkRateLimitDistributed(`login_lookup_${normalizedLookupKey}`, 10, 300000);
+    if (!lookupRate.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos sobre esta cuenta. Espera unos minutos antes de reintentar.' },
+        { status: 429 }
       );
     }
 
@@ -56,6 +74,13 @@ export async function POST(request: NextRequest) {
     // 2. Verify access key BEFORE checking account status to prevent unauthenticated account enumeration
     const userKeyNormalized = (user.access_key || '').trim().toUpperCase();
     if (!timingSafeEqualString(userKeyNormalized, inputKeyNormalized)) {
+      const accountFailRate = await checkRateLimitDistributed(`login_acct_${user.id}`, 10, 300000);
+      if (!accountFailRate.allowed) {
+        return NextResponse.json(
+          { error: 'Demasiados intentos sobre esta cuenta. Espera unos minutos antes de reintentar.' },
+          { status: 429 }
+        );
+      }
       return NextResponse.json(
         { error: 'Usuario no encontrado o credenciales incorrectas.', code: 'INVALID_CREDENTIALS' },
         { status: 401 }
@@ -103,6 +128,7 @@ export async function POST(request: NextRequest) {
       sub: user.email,
       userId: user.id,
       role: user.role,
+      tv: typeof user.token_version === 'number' ? user.token_version : 1,
       exp: tokenExp,
       expiresAt: user.expires_at,
     };
@@ -122,7 +148,7 @@ export async function POST(request: NextRequest) {
     });
 
     const proto = request.headers.get('x-forwarded-proto') || request.nextUrl.protocol.replace(':', '');
-    const isHttps = proto === 'https' || process.env.NODE_ENV === 'production';
+    const isHttps = proto === 'https' || isProductionRuntime();
 
     // Hardened secure cookie
     response.cookies.set('afinapp_session', token, {

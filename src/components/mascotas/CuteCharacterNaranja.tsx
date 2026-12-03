@@ -2,6 +2,7 @@
 
 import React from 'react';
 import styles from './CuteCharacterNaranja.module.css';
+import {useRandomTypingGesture} from './CuteCharacterTactileCage';
 
 export interface CuteCharacterNaranjaRef {
   poke: () => void;
@@ -11,21 +12,8 @@ export const CuteCharacterNaranja = React.forwardRef<
   CuteCharacterNaranjaRef,
   { typing?: boolean; error?: boolean; blink?: boolean }
 >(({ typing = false, error = false, blink = false }, ref) => {
-  const [gesture, setGesture] = React.useState('');
+  const [gesture, setGesture] = useRandomTypingGesture(typing);
   const tongueTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const G = ['smile', 'small', 'flat'];
-
-  React.useEffect(() => {
-    if (!typing) {
-      setGesture('');
-      return;
-    }
-    const t = setTimeout(
-      () => setGesture(G[Math.floor(Math.random() * G.length)]),
-      500 + Math.random() * 900
-    );
-    return () => clearTimeout(t);
-  }, [typing]);
 
   React.useImperativeHandle(
     ref,

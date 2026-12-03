@@ -44,7 +44,18 @@ export function getD1EnvVar(key: string): string | undefined {
 }
 
 export function isProductionRuntime(): boolean {
-  return typeof process === 'undefined' || process.env?.NODE_ENV === 'production';
+  if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') {
+    return true;
+  }
+
+  try {
+    const sym = Symbol.for('__cloudflare-context__');
+    if ((globalThis as any)[sym]?.env) {
+      return true;
+    }
+  } catch {}
+
+  return Boolean(getNativeD1());
 }
 
 export function isD1Configured(): boolean {

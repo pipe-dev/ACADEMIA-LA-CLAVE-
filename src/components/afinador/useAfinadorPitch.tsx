@@ -285,7 +285,6 @@ export function useAfinadorPitch({
         const isExactOctave = octaveDisp === 0;
         const octaveMultiplier = Math.pow(2, octaveDisp);
         const effectiveTargetFreq = currTarget.frequency * octaveMultiplier;
-        const diffHz = Math.abs(pitchHz - effectiveTargetFreq);
         const isMatched = absCentsVal <= toleranceCentsRef.current;
         setIsPitchMatched(isMatched);
 
@@ -360,7 +359,7 @@ export function useAfinadorPitch({
           // 1) Note was played as reference
           // 2) Note was tuned and sustained >= 450ms
           // 3) Only counts ONCE if staying on the same note without changing
-          if (tunerModeRef.current === 'libre') {
+          if (tunerModeRef.current === 'libre' && isExactOctave) {
             const fullNameKey = (currTarget.fullName || `${currTarget.name}${currTarget.octave ?? ''}`).trim().toUpperCase();
             const nameKey = currTarget.name.trim().toUpperCase();
             if (!inTuneNoteStartTimeRef.current) {
@@ -381,6 +380,8 @@ export function useAfinadorPitch({
                 }
               }
             }
+          } else if (tunerModeRef.current === 'libre') {
+            inTuneNoteStartTimeRef.current = null;
           }
 
           // Passive vocal range auto-expansion check:
@@ -392,32 +393,34 @@ export function useAfinadorPitch({
             }
           }
 
-          // Debounced history logging
-          setTunedHistory(prev => {
-            const lastItem = prev[0];
-            const isDuplicate =
-              lastItem &&
-              lastItem.noteName === currTarget.name &&
-              Math.abs(lastItem.targetFreq - currTarget.frequency) < 5 &&
-              (nowTime - parseInt(lastItem.id, 10) < 3000);
-            if (isDuplicate) return prev;
+          // Debounced history logging (only record hits in the exact target octave)
+          if (isExactOctave) {
+            setTunedHistory(prev => {
+              const lastItem = prev[0];
+              const isDuplicate =
+                lastItem &&
+                lastItem.noteName === currTarget.name &&
+                Math.abs(lastItem.targetFreq - currTarget.frequency) < 5 &&
+                (nowTime - parseInt(lastItem.id, 10) < 3000);
+              if (isDuplicate) return prev;
 
-            const newItem: TunedHistoryItem = {
-              id: String(nowTime),
-              noteName: currTarget.name,
-              noteColor: (currTarget as SolfegeButtonInfo).bgColor || '#10b981',
-              targetFreq: currTarget.frequency,
-              detectedFreq: Math.round(pitchHz),
-              diffHz: Math.round(pitchHz - effectiveTargetFreq),
-              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            };
+              const newItem: TunedHistoryItem = {
+                id: String(nowTime),
+                noteName: currTarget.name,
+                noteColor: (currTarget as SolfegeButtonInfo).bgColor || '#10b981',
+                targetFreq: currTarget.frequency,
+                detectedFreq: Math.round(pitchHz),
+                diffHz: Math.round(pitchHz - effectiveTargetFreq),
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              };
 
-            const updated = [newItem, ...prev].slice(0, 5);
-            try {
-              localStorage.setItem('laclave_tuned_history', JSON.stringify(updated));
-            } catch {}
-            return updated;
-          });
+              const updated = [newItem, ...prev].slice(0, 5);
+              try {
+                localStorage.setItem('laclave_tuned_history', JSON.stringify(updated));
+              } catch {}
+              return updated;
+            });
+          }
         } else {
           setOctaveDisplacement(0);
           const timeSinceLastInTune = nowTime - lastInTuneTimeRef.current;

@@ -10,11 +10,11 @@ import {
   BirdState, Bush, FloorCaches, Meteor, Obstacle, Phase, WinState,
 } from './unit4-flappy/unit4Types';
 import {
-  BIRD_R, BIRD_X, BASE_INTERVAL, FLAP, FLAP_HOLD, FLAP_ROT, FLOAT_AMP,
+  BIRD_R, BIRD_X, BASE_INTERVAL, FLAP_HOLD, FLAP_ROT, FLOAT_AMP,
   G, MAX_FALL, RECORD_KEY, floorY,
 } from './unit4-flappy/unit4Config';
 import {
-  interval, moveSpeed, spawnBush, spawnMilestone, spawnObstacles, speedMult, updateWin,
+  applyBirdFlap, interval, moveSpeed, spawnBush, spawnObstacles, speedMult, updateWin,
 } from './unit4-flappy/unit4Physics';
 import {
   buildCaches, drawBird, drawBush, drawFloor, drawMeteor, drawObstacle,
@@ -73,9 +73,7 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
   const flap = () => {
     const canvas = canvasRef.current;
     const h = canvas ? canvas.height : window.innerHeight;
-    birdRef.current.vy = FLAP(h);
-    birdRef.current.lastFlap = performance.now() / 1000;
-    birdRef.current.rot = FLAP_ROT;
+    applyBirdFlap(birdRef.current, h);
     unit4Audio.flap(scoreRef.current);
   };
 

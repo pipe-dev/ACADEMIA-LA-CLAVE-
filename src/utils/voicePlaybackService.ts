@@ -13,6 +13,7 @@ import {
   getComfortableChromaticNotes,
   getChromaticNoteByMidi,
   getComfortableSolfegeNotes,
+  getStoredVoiceGender,
 } from './vocalNotePool';
 export {
   VOCAL_AUDIO_LIMITS,
@@ -36,8 +37,6 @@ export class VoicePlaybackService {
   private lastAudioContext: AudioContext | null = null;
   private currentBufferSource: AudioBufferSourceNode | null = null;
   private currentGainNode: GainNode | null = null;
-  private currentPresencePeaking: BiquadFilterNode | null = null;
-  private currentPresenceLowShelf: BiquadFilterNode | null = null;
   private preloadingPromise: Promise<void> | null = null;
   private currentPlayRequestId: number = 0;
 
@@ -101,8 +100,6 @@ export class VoicePlaybackService {
       this.currentBufferSource = null;
     }
     this.currentGainNode = null;
-    this.currentPresencePeaking = null;
-    this.currentPresenceLowShelf = null;
   }
 
   /**
@@ -190,15 +187,7 @@ export class VoicePlaybackService {
     }
 
     // Determine target gender: prefer explicitly provided gender, otherwise localStorage
-    let activeGender: 'masculino' | 'femenino' = gender || 'femenino';
-    try {
-      const saved = localStorage.getItem('laclave_voice_gender');
-      if (saved === 'masculino' || saved === 'femenino') {
-        if (!gender) {
-          activeGender = saved;
-        }
-      }
-    } catch {}
+    const activeGender: 'masculino' | 'femenino' = gender || getStoredVoiceGender('femenino');
 
     const safeFreq = note.frequency > 20 ? note.frequency : 440;
     const midi = note.midi ?? Math.round(12 * Math.log2(safeFreq / 440) + 69);
@@ -276,15 +265,11 @@ export class VoicePlaybackService {
 
         this.currentBufferSource = source;
         this.currentGainNode = gainNode;
-        this.currentPresencePeaking = null;
-        this.currentPresenceLowShelf = null;
 
         source.onended = () => {
           if (this.currentBufferSource === source) {
             this.currentBufferSource = null;
             this.currentGainNode = null;
-            this.currentPresencePeaking = null;
-            this.currentPresenceLowShelf = null;
           }
         };
 

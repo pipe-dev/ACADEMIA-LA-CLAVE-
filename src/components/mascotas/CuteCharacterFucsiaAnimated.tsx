@@ -1,6 +1,6 @@
 'use client';
 
-import React, { forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, useImperativeHandle } from 'react';
 import { CuteCharacterFucsia } from './CuteCharacterFucsia';
 import { CuteCharacterBreathe } from './CuteCharacterBreathe';
 

@@ -204,8 +204,6 @@ export const QUICK_SCALES: QuickScale[] = [
 
 import { ALL_50_SINGING_BADGES } from './badgesData';
 
-export const DEFAULT_BADGES = ALL_50_SINGING_BADGES;
-
 export const INITIAL_USER_STATS: UserStats = {
   name: 'Alex',
   avatarUrl: '/avatars/avatar-soprano.svg',
