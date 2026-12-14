@@ -1,0 +1,25 @@
+.floatingPopup {
+  will-change: transform, opacity;
+  animation: rhythmFloatUp 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes rhythmFloatUp {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -45px, 0) scale(1.15);
+  }
+}
+
+.arenaContain {
+  contain: layout paint;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floatingPopup {
+    animation-duration: 300ms;
+  }
+}

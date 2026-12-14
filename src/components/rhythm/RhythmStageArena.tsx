@@ -1,14 +1,14 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import { motion, useAnimationControls } from 'motion/react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Drum, Play, RotateCcw, Zap } from 'lucide-react';
-import { RhythmPhase, FloatingFeedbackText } from './rhythmTypes';
+import { RhythmPhase, FloatingFeedbackText, RhythmBallController } from './rhythmTypes';
+import styles from './RhythmStageArena.module.css';
 
 interface RhythmStageArenaProps {
   phase: RhythmPhase;
   countInNumber: number | null;
   score: number;
-  ballControls: ReturnType<typeof useAnimationControls>;
+  ballControls: RhythmBallController;
   floatingTexts: FloatingFeedbackText[];
   combo: number;
   variant?: 'dark' | 'theme';
@@ -35,8 +35,8 @@ const PlayingStatusBadge: React.FC<PlayingStatusBadgeProps> = ({
   }, [onReplayGuide]);
 
   const badgeColors = isThemeVariant
-    ? 'bg-white/90 dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
-    : 'bg-slate-900/90 border border-emerald-600/80 text-emerald-300 shadow-md';
+    ? 'bg-white/95 dark:bg-slate-900/95 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
+    : 'bg-slate-900/95 border border-emerald-600/80 text-emerald-300 shadow-md';
 
   const iconColor = isThemeVariant
     ? 'text-emerald-500 dark:text-emerald-400'
@@ -63,7 +63,8 @@ const PlayingStatusBadge: React.FC<PlayingStatusBadgeProps> = ({
         type="button"
         onClick={onReplayGuide}
         title="Tocar para escuchar la guía de nuevo"
-        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs backdrop-blur-xs animate-pulse cursor-pointer hover:scale-[1.02] active:scale-95 transition-transform ${badgeColors}`}
+        style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
+        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs animate-pulse cursor-pointer hover:scale-[1.02] active:scale-95 transition-transform ${badgeColors}`}
       >
         {content}
       </button>
@@ -72,7 +73,7 @@ const PlayingStatusBadge: React.FC<PlayingStatusBadgeProps> = ({
 
   return (
     <div
-      className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs backdrop-blur-xs animate-pulse ${badgeColors}`}
+      className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs animate-pulse ${badgeColors}`}
     >
       {content}
     </div>
@@ -90,10 +91,16 @@ export const RhythmStageArena: React.FC<RhythmStageArenaProps> = ({
   onReplayGuide,
 }) => {
   const isThemeVariant = variant === 'theme';
+  const attachBallRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      ballControls.attach(el);
+    },
+    [ballControls]
+  );
 
   return (
     <div
-      className={`relative w-full h-full flex-1 min-h-[310px] rounded-3xl flex flex-col items-center justify-between pt-3 sm:pt-4 px-4 pb-2 overflow-hidden ${
+      className={`relative w-full h-full flex-1 min-h-[310px] rounded-3xl flex flex-col items-center justify-between pt-3 sm:pt-4 px-4 pb-2 overflow-hidden ${styles.arenaContain} ${
         isThemeVariant
           ? 'bg-[#e9f0ff] dark:bg-[#0b1828] border border-blue-100 dark:border-slate-800 shadow-inner'
           : 'bg-gradient-to-b from-[#0f1f38] via-[#0b172a] to-[#070f1c] border border-blue-900/40 shadow-2xl'
@@ -115,10 +122,10 @@ export const RhythmStageArena: React.FC<RhythmStageArenaProps> = ({
       <div className="relative z-10 w-full flex items-center justify-center pt-1">
         {phase === 'guide' && (
           <div
-            className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs backdrop-blur-xs ${
+            className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-heading font-extrabold text-xs ${
               isThemeVariant
-                ? 'bg-white/90 dark:bg-slate-900/90 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 shadow-xs'
-                : 'bg-slate-900/90 border border-indigo-700/80 text-indigo-300 shadow-md'
+                ? 'bg-white/95 dark:bg-slate-900/95 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                : 'bg-slate-900/95 border border-indigo-700/80 text-indigo-300 shadow-md'
             }`}
           >
             <Drum
@@ -141,7 +148,7 @@ export const RhythmStageArena: React.FC<RhythmStageArenaProps> = ({
         )}
         {phase === 'results' && (
           <div
-            className={`space-y-1 text-center px-6 py-2 rounded-2xl border backdrop-blur-xs ${
+            className={`space-y-1 text-center px-6 py-2 rounded-2xl border ${
               isThemeVariant
                 ? 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 shadow-sm'
                 : 'bg-slate-900/95 border-slate-700 shadow-md'
@@ -169,45 +176,60 @@ export const RhythmStageArena: React.FC<RhythmStageArenaProps> = ({
 
       {/* Main Jump Arena: Stage with Baseline Plunging to Buttons */}
       <div className="relative w-full flex-1 min-h-[220px] flex items-end justify-center pb-3 overflow-visible">
-        {/* 3D Ball with Spherical Shaders: Hardware GPU accelerated */}
-        <motion.div
-          initial={{ x: 0, y: -90, scaleX: 1, scaleY: 1, rotate: 0 }}
-          animate={ballControls}
+        {/* 3D Ball with Spherical Shaders: Hardware GPU WAAPI accelerated without blur passes */}
+        <div
+          ref={attachBallRef}
           style={{
+            transform: 'translate3d(0px, -90px, 0)',
             transformOrigin: '50% 100%',
             willChange: 'transform',
             background:
               'radial-gradient(circle at 45% 40%, #e0e7ff 0%, #a5b4fc 20%, #6366f1 45%, #4338ca 70%, #1e1b4b 90%, #0c0a2a 100%)',
             boxShadow:
-              'inset -8px -10px 22px rgba(10, 8, 38, 0.95), inset 5px 6px 14px rgba(255, 255, 255, 0.45), inset 0 -3px 8px rgba(165, 180, 252, 0.35), 0 16px 30px -4px rgba(15, 23, 42, 0.45)',
+              'inset -7px -9px 18px rgba(10, 8, 38, 0.9), inset 5px 5px 12px rgba(255, 255, 255, 0.42), 0 12px 22px -4px rgba(15, 23, 42, 0.38)',
           }}
-          className="w-20 h-20 sm:w-22 sm:h-22 rounded-full relative z-20 cursor-default overflow-hidden border border-white/20 transform-gpu"
+          className="w-20 h-20 sm:w-22 sm:h-22 rounded-full relative z-20 cursor-default overflow-hidden border border-white/20"
         >
-          {/* 3D Specular Highlight Bulb (Glass sheen) */}
-          <div className="absolute top-2.5 left-4 w-6 h-3.5 rounded-full bg-gradient-to-b from-white/80 via-white/35 to-transparent blur-[0.6px] pointer-events-none transform -rotate-12" />
-          <div className="absolute top-3 left-5.5 w-2 h-1.5 rounded-full bg-white/95 blur-[0.3px] pointer-events-none" />
+          {/* 3D Specular Highlight Bulb (Glass sheen sin filtros blur por frame) */}
+          <div
+            className="absolute top-2.5 left-4 w-6 h-3.5 rounded-full pointer-events-none transform -rotate-12"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.35) 55%, transparent 100%)',
+            }}
+          />
+          <div className="absolute top-3 left-5.5 w-2 h-1.5 rounded-full bg-white/95 pointer-events-none" />
 
           {/* Central 3D Volume Light Bloom */}
-          <div className="absolute inset-2.5 rounded-full bg-gradient-to-tr from-transparent via-indigo-100/20 to-white/25 blur-[1.5px] pointer-events-none" />
+          <div
+            className="absolute inset-2.5 rounded-full pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.25) 0%, rgba(224,231,255,0.12) 45%, transparent 75%)',
+            }}
+          />
 
           {/* Floor Ambient Bounce Light on bottom edge */}
-          <div className="absolute bottom-1 left-3.5 right-3.5 h-2 rounded-full bg-indigo-200/25 blur-[1px] pointer-events-none" />
-        </motion.div>
+          <div
+            className="absolute bottom-1 left-3.5 right-3.5 h-2 rounded-full pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(199,210,254,0.28) 0%, transparent 80%)',
+            }}
+          />
+        </div>
       </div>
 
       {/* Floating Feedback & Combo Counter */}
       {floatingTexts.map((f) => (
-        <motion.div
+        <div
           key={f.id}
-          initial={{ opacity: 1, y: 0, scale: 0.8 }}
-          animate={{ opacity: 0, y: -45, scale: 1.15 }}
-          transition={{ duration: 0.8 }}
-          className={`absolute top-14 ${
+          className={`absolute top-14 pointer-events-none ${styles.floatingPopup} ${
             f.side === 'left' ? 'left-8 sm:left-14' : 'right-8 sm:right-14'
           } font-heading font-black text-xl drop-shadow-md z-30 ${f.color}`}
         >
           {f.text}
-        </motion.div>
+        </div>
       ))}
 
       {combo >= 2 && (

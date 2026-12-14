@@ -1,8 +1,13 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useAnimationControls } from 'motion/react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { voicePlayback } from '../../utils/voicePlaybackService';
 import { audioService } from '../../utils/audioService';
-import { RhythmPatternItem, RhythmPhase, FloatingFeedbackText, UserTapRecord } from './rhythmTypes';
+import {
+  RhythmPatternItem,
+  RhythmPhase,
+  FloatingFeedbackText,
+  UserTapRecord,
+  RhythmBallController,
+} from './rhythmTypes';
 import {
   evaluateMetronomeTaps,
   getMetronomeFeedback,
@@ -16,6 +21,50 @@ interface UseRhythmEngineParams {
   autoStart?: boolean;
 }
 
+interface JumpProgress {
+  startMs: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+}
+
+const LOOKAHEAD_MS = 25;
+const JUMP_DURATION_MS = 520;
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function sampleMidAirPosition(jump: JumpProgress, now: number): { x: number; y: number } {
+  const u = Math.min(1, Math.max(0, (now - jump.startMs) / JUMP_DURATION_MS));
+  if (u < 0.42) {
+    const p = u / 0.42;
+    return {
+      x: lerp(jump.fromX, jump.toX, p * 0.58),
+      y: lerp(jump.fromY, -155, p),
+    };
+  }
+  if (u < 0.72) {
+    const p = (u - 0.42) / 0.3;
+    return {
+      x: lerp(jump.fromX, jump.toX, 0.58 + p * 0.36),
+      y: lerp(-155, 4, p),
+    };
+  }
+  if (u < 0.86) {
+    const p = (u - 0.72) / 0.14;
+    return {
+      x: lerp(jump.fromX, jump.toX, 0.94 + p * 0.06),
+      y: lerp(4, -4, p),
+    };
+  }
+  const p = (u - 0.86) / 0.14;
+  return {
+    x: jump.toX,
+    y: lerp(-4, 0, p),
+  };
+}
+
 export function useRhythmEngine({
   pattern,
   bpm,
@@ -27,11 +76,224 @@ export function useRhythmEngine({
   const [score, setScore] = useState<number>(0);
   const [floatingTexts, setFloatingTexts] = useState<FloatingFeedbackText[]>([]);
   const [combo, setCombo] = useState<number>(0);
-  const [_activeButton, setActiveButton] = useState<'kick' | 'clap' | null>(null);
   const [countInNumber, setCountInNumber] = useState<number | null>(null);
 
-  const ballControls = useAnimationControls();
-  const [_sphereTarget, setSphereTarget] = useState<'center' | 'kick' | 'clap'>('center');
+  const phaseRef = useRef<RhythmPhase>('guide');
+  const onSuccessRef = useRef(onSuccess);
+  const onFailRef = useRef(onFail);
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onFailRef.current = onFail;
+  }, [onSuccess, onFail]);
+
+  const ballElRef = useRef<HTMLDivElement | null>(null);
+  const ballAnimRef = useRef<Animation | null>(null);
+  const pendingBallActionRef = useRef<(() => void) | null>(null);
+  const jumpProgressRef = useRef<JumpProgress | null>(null);
+
+  const runBallWaapi = useCallback(
+    (
+      keyframes: Keyframe[],
+      options: KeyframeAnimationOptions,
+      fallbackTransform: string,
+      onComplete?: () => void
+    ) => {
+      const el = ballElRef.current;
+      if (!el) return null;
+
+      if (ballAnimRef.current) {
+        ballAnimRef.current.onfinish = null;
+        ballAnimRef.current.cancel();
+        ballAnimRef.current = null;
+      }
+
+      if (typeof el.animate !== 'function') {
+        el.style.transform = fallbackTransform;
+        onComplete?.();
+        return null;
+      }
+
+      const anim = el.animate(keyframes, options);
+      ballAnimRef.current = anim;
+      if (onComplete) {
+        anim.onfinish = () => {
+          if (ballAnimRef.current === anim) {
+            onComplete();
+          }
+        };
+      }
+      return anim;
+    },
+    []
+  );
+
+  const ballControls = useMemo<RhythmBallController>(() => {
+    const startHoverLoop = () => {
+      runBallWaapi(
+        [
+          { transform: 'translate3d(0px, -94px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+          { transform: 'translate3d(0px, -86px, 0) scale3d(1.025, 0.975, 1) rotate(0deg)' },
+        ],
+        {
+          duration: 1100,
+          direction: 'alternate',
+          iterations: Infinity,
+          easing: 'ease-in-out',
+        },
+        'translate3d(0px, -90px, 0)'
+      );
+    };
+
+    const controller: RhythmBallController = {
+      attach: (el) => {
+        ballElRef.current = el;
+        if (!el) {
+          if (ballAnimRef.current) {
+            ballAnimRef.current.onfinish = null;
+            ballAnimRef.current.cancel();
+            ballAnimRef.current = null;
+          }
+          return;
+        }
+        if (pendingBallActionRef.current) {
+          const action = pendingBallActionRef.current;
+          pendingBallActionRef.current = null;
+          action();
+        }
+      },
+      hoverCenter: (fromX = 0, fromY = -90) => {
+        jumpProgressRef.current = null;
+        const exec = () => {
+          if (Math.abs(fromX) > 2 || Math.abs(fromY + 90) > 20) {
+            runBallWaapi(
+              [
+                { transform: `translate3d(${fromX}px, ${fromY}px, 0) scale3d(1, 1, 1) rotate(0deg)` },
+                { transform: 'translate3d(0px, -94px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+              ],
+              {
+                duration: 320,
+                easing: 'cubic-bezier(0.25, 1, 0.5, 1)',
+                fill: 'forwards',
+              },
+              'translate3d(0px, -90px, 0)',
+              startHoverLoop
+            );
+          } else {
+            startHoverLoop();
+          }
+        };
+        if (!ballElRef.current) {
+          pendingBallActionRef.current = exec;
+          return;
+        }
+        exec();
+      },
+      countInPulse: () => {
+        jumpProgressRef.current = null;
+        const exec = () => {
+          runBallWaapi(
+            [
+              { offset: 0, transform: 'translate3d(0px, -90px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+              { offset: 0.45, transform: 'translate3d(0px, -112px, 0) scale3d(0.96, 1.06, 1) rotate(0deg)' },
+              { offset: 0.78, transform: 'translate3d(0px, -90px, 0) scale3d(1.03, 0.97, 1) rotate(0deg)' },
+              { offset: 1, transform: 'translate3d(0px, -90px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+            ],
+            { duration: 280, easing: 'ease-in-out', fill: 'forwards' },
+            'translate3d(0px, -90px, 0)'
+          );
+        };
+        if (!ballElRef.current) {
+          pendingBallActionRef.current = exec;
+          return;
+        }
+        exec();
+      },
+      jumpTo: (target, fromX, fromY) => {
+        const targetX = target === 'kick' ? -105 : 105;
+        const tilt = target === 'kick' ? -8 : 8;
+        const midX = lerp(fromX, targetX, 0.58);
+        const landX = lerp(fromX, targetX, 0.94);
+
+        const exec = () => {
+          runBallWaapi(
+            [
+              {
+                offset: 0,
+                transform: `translate3d(${fromX}px, ${fromY}px, 0) scale3d(1, 1, 1) rotate(0deg)`,
+                easing: 'ease-in-out',
+              },
+              {
+                offset: 0.42,
+                transform: `translate3d(${midX}px, -155px, 0) scale3d(0.94, 1.1, 1) rotate(${tilt}deg)`,
+                easing: 'ease-in',
+              },
+              {
+                offset: 0.72,
+                transform: `translate3d(${landX}px, 4px, 0) scale3d(1.18, 0.82, 1) rotate(${tilt * 0.4}deg)`,
+                easing: 'ease-out',
+              },
+              {
+                offset: 0.86,
+                transform: `translate3d(${targetX}px, -4px, 0) scale3d(0.97, 1.04, 1) rotate(0deg)`,
+                easing: 'ease-in-out',
+              },
+              {
+                offset: 1,
+                transform: `translate3d(${targetX}px, 0px, 0) scale3d(1, 1, 1) rotate(0deg)`,
+              },
+            ],
+            { duration: JUMP_DURATION_MS, fill: 'forwards' },
+            `translate3d(${targetX}px, 0px, 0)`
+          );
+        };
+        if (!ballElRef.current) {
+          pendingBallActionRef.current = exec;
+          return;
+        }
+        exec();
+      },
+      celebrate: (fromX, fromY) => {
+        jumpProgressRef.current = null;
+        const exec = () => {
+          runBallWaapi(
+            [
+              { offset: 0, transform: `translate3d(${fromX}px, ${fromY}px, 0) scale3d(1, 1, 1) rotate(0deg)` },
+              { offset: 0.45, transform: 'translate3d(0px, -135px, 0) scale3d(0.95, 1.08, 1) rotate(0deg)' },
+              { offset: 0.78, transform: 'translate3d(0px, -90px, 0) scale3d(1.05, 0.96, 1) rotate(0deg)' },
+              { offset: 1, transform: 'translate3d(0px, -90px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+            ],
+            { duration: 600, easing: 'ease-in-out', fill: 'forwards' },
+            'translate3d(0px, -90px, 0)'
+          );
+        };
+        if (!ballElRef.current) {
+          pendingBallActionRef.current = exec;
+          return;
+        }
+        exec();
+      },
+      rest: (fromX, fromY) => {
+        jumpProgressRef.current = null;
+        const exec = () => {
+          runBallWaapi(
+            [
+              { transform: `translate3d(${fromX}px, ${fromY}px, 0) scale3d(1, 1, 1) rotate(0deg)` },
+              { transform: 'translate3d(0px, -90px, 0) scale3d(1, 1, 1) rotate(0deg)' },
+            ],
+            { duration: 320, easing: 'ease-out', fill: 'forwards' },
+            'translate3d(0px, -90px, 0)'
+          );
+        };
+        if (!ballElRef.current) {
+          pendingBallActionRef.current = exec;
+          return;
+        }
+        exec();
+      },
+    };
+    return controller;
+  }, [runBallWaapi]);
 
   const currentYRef = useRef<number>(-90);
   const currentXRef = useRef<number>(0);
@@ -53,72 +315,46 @@ export function useRhythmEngine({
   const maxPatternTime = pattern.length > 0 ? Math.max(...pattern.map((p) => p.time), 1000) : 2000;
   const patternBars = Math.max(1, Math.ceil((maxPatternTime + beatMs * 0.5) / (4 * beatMs)));
 
-  const addFloating = (text: string, color: string, side: 'left' | 'right') => {
+  const addFloating = useCallback((text: string, color: string, side: 'left' | 'right') => {
     const id = ++floatingIdRef.current;
     setFloatingTexts((prev) => [...prev.slice(-3), { id, text, color, side }]);
     const timer = setTimeout(() => {
       setFloatingTexts((prev) => prev.filter((t) => t.id !== id));
     }, 900);
     timeoutsRef.current.push(timer);
-  };
+  }, []);
 
   const triggerBallJump = useCallback(
     (target: 'center' | 'kick' | 'clap') => {
-      setSphereTarget(target);
-
       if (target === 'center') {
+        const fromX = currentXRef.current;
+        const fromY = currentYRef.current;
         currentYRef.current = -90;
         currentXRef.current = 0;
-
-        ballControls.start({
-          x: 0,
-          y: [-94, -86, -94],
-          scaleX: [1, 1.025, 1],
-          scaleY: [1, 0.975, 1],
-          rotate: 0,
-          transition: {
-            x: { duration: 0.35, ease: [0.25, 1, 0.5, 1] },
-            rotate: { duration: 0.3 },
-            y: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
-            scaleX: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
-            scaleY: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
-          },
-        });
+        ballControls.hoverCenter(fromX, fromY);
         return;
       }
 
       const targetX = target === 'kick' ? -105 : 105;
-      const tilt = target === 'kick' ? -8 : 8;
-      const startY = currentYRef.current;
+      const now = performance.now();
+      let startX = currentXRef.current;
+      let startY = currentYRef.current;
+
+      if (jumpProgressRef.current && now - jumpProgressRef.current.startMs < JUMP_DURATION_MS) {
+        const pos = sampleMidAirPosition(jumpProgressRef.current, now);
+        startX = pos.x;
+        startY = pos.y;
+      }
+
       currentYRef.current = 0;
       currentXRef.current = targetX;
-
-      ballControls.start({
-        x: targetX,
-        y: [startY, -155, 4, -4, 0],
-        scaleX: [1, 0.94, 1.18, 0.97, 1],
-        scaleY: [1, 1.1, 0.82, 1.04, 1],
-        rotate: [0, tilt, 0],
-        transition: {
-          x: { duration: 0.52, ease: [0.35, 0, 0.25, 1] },
-          y: {
-            duration: 0.52,
-            times: [0, 0.42, 0.72, 0.86, 1],
-            ease: ['easeInOut', 'easeIn', 'easeOut', 'easeInOut'],
-          },
-          scaleX: {
-            duration: 0.52,
-            times: [0, 0.42, 0.72, 0.86, 1],
-            ease: 'easeInOut',
-          },
-          scaleY: {
-            duration: 0.52,
-            times: [0, 0.42, 0.72, 0.86, 1],
-            ease: 'easeInOut',
-          },
-          rotate: { duration: 0.52, ease: 'easeInOut' },
-        },
-      });
+      jumpProgressRef.current = {
+        startMs: now,
+        fromX: startX,
+        fromY: startY,
+        toX: targetX,
+      };
+      ballControls.jumpTo(target, startX, startY);
     },
     [ballControls]
   );
@@ -133,13 +369,17 @@ export function useRhythmEngine({
     timeoutsRef.current.forEach(clearTimeout);
     timeoutsRef.current = [];
 
+    voicePlayback.warmupRhythmPercussion();
+
+    phaseRef.current = 'guide';
     setPhase('guide');
     setCountInNumber(1);
     setScore(0);
     setCombo(0);
     setFloatingTexts([]);
-    setActiveButton(null);
     userTapsRef.current = [];
+    currentXRef.current = 0;
+    currentYRef.current = -90;
     triggerBallJump('center');
 
     const countInBeats = 4;
@@ -155,7 +395,7 @@ export function useRhythmEngine({
 
     pattern.forEach((hit) => {
       const audioTime = countInBeats * beatMs + hit.time;
-      const launchTime = audioTime - leapLeadMs;
+      const launchTime = Math.max(0, audioTime - leapLeadMs);
 
       const leapTimer = setTimeout(() => {
         if (!isRunningRef.current) return;
@@ -163,51 +403,65 @@ export function useRhythmEngine({
       }, launchTime);
       guideScheduleTimersRef.current.push(leapTimer);
 
+      const hitWakeDelay = Math.max(0, audioTime - LOOKAHEAD_MS);
       const hitTimer = setTimeout(() => {
         if (!isRunningRef.current) return;
+        const remainingMs = Math.max(0, exerciseStartTimeRef.current + audioTime - performance.now());
+        const ctx = voicePlayback.getAudioContext();
+        const scheduledCtxTime =
+          ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= 45
+            ? ctx.currentTime + remainingMs / 1000
+            : undefined;
         if (hit.instrument === 'kick') {
-          voicePlayback.playKick();
-          setActiveButton('kick');
+          voicePlayback.playKick(scheduledCtxTime);
         } else {
-          voicePlayback.playClap();
-          setActiveButton('clap');
+          voicePlayback.playClap(scheduledCtxTime);
         }
-        const activeResetTimer = setTimeout(() => setActiveButton(null), 120);
-        guideScheduleTimersRef.current.push(activeResetTimer);
-      }, audioTime);
+      }, hitWakeDelay);
       guideScheduleTimersRef.current.push(hitTimer);
     });
 
-    const tickBeat = () => {
+    const applyVisualForBeat = (beat: number) => {
       if (!isRunningRef.current) return;
-      const beat = currentBeatRef.current;
-
-      voicePlayback.playMetronomeTick();
-
       if (beat < countInBeats) {
         setCountInNumber(beat + 1);
         if (beat < countInBeats - 1) {
-          ballControls.start({
-            x: 0,
-            y: [-90, -112, -90],
-            scaleX: [1, 0.96, 1.03, 1],
-            scaleY: [1, 1.06, 0.97, 1],
-            rotate: 0,
-            transition: { duration: 0.28, ease: 'easeInOut' },
-          });
+          ballControls.countInPulse();
         }
       } else if (beat === countInBeats) {
         setCountInNumber(null);
       } else if (beat === playStartBeat) {
+        phaseRef.current = 'playing';
         setPhase('playing');
         triggerBallJump('center');
         audioService.playSoftDing();
+      }
+    };
+
+    const tickBeat = () => {
+      if (!isRunningRef.current) return;
+      const beat = currentBeatRef.current;
+      const targetPerfTime = exerciseStartTimeRef.current + beat * beatMs;
+      const remainingMs = Math.max(0, targetPerfTime - performance.now());
+      const ctx = voicePlayback.getAudioContext();
+      const scheduledCtxTime =
+        ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= 45
+          ? ctx.currentTime + remainingMs / 1000
+          : undefined;
+
+      voicePlayback.playMetronomeTick(scheduledCtxTime);
+
+      if (remainingMs > 4 && (beat <= countInBeats || beat === playStartBeat)) {
+        const visualTimer = setTimeout(() => applyVisualForBeat(beat), remainingMs);
+        guideScheduleTimersRef.current.push(visualTimer);
+      } else if (beat <= countInBeats || beat === playStartBeat) {
+        applyVisualForBeat(beat);
       }
 
       // Metronome runs continuously in 'playing'; exercise concludes when user finishes tapping the pattern
       currentBeatRef.current++;
       const nextTime = exerciseStartTimeRef.current + currentBeatRef.current * beatMs;
-      const delay = Math.max(0, nextTime - performance.now());
+      const delay = Math.max(0, nextTime - LOOKAHEAD_MS - performance.now());
       metronomeTimerRef.current = setTimeout(tickBeat, delay);
     };
 
@@ -222,24 +476,22 @@ export function useRhythmEngine({
     guideScheduleTimersRef.current.forEach(clearTimeout);
     guideScheduleTimersRef.current = [];
 
+    const fromX = currentXRef.current;
+    const fromY = currentYRef.current;
+    currentXRef.current = 0;
+    currentYRef.current = -90;
+
+    phaseRef.current = 'results';
     setPhase('results');
     setCountInNumber(null);
-    setActiveButton(null);
 
     const taps = userTapsRef.current;
     if (taps.length === 0) {
       setScore(0);
-      ballControls.start({
-        x: 0,
-        y: -90,
-        rotate: 0,
-        scaleX: 1,
-        scaleY: 1,
-        transition: { duration: 0.3 },
-      });
+      ballControls.rest(fromX, fromY);
       audioService.playSadDefeatSound();
-      if (onFail) {
-        onFail(0);
+      if (onFailRef.current) {
+        onFailRef.current(0);
       }
       return;
     }
@@ -248,31 +500,17 @@ export function useRhythmEngine({
     setScore(finalScore);
 
     if (finalScore >= 80) {
-      ballControls.start({
-        x: 0,
-        y: [-90, -135, -90],
-        rotate: 0,
-        scaleX: [1, 0.95, 1.05, 1],
-        scaleY: [1, 1.08, 0.96, 1],
-        transition: { duration: 0.6, ease: 'easeInOut' },
-      });
-      const successTimer = setTimeout(() => onSuccess(finalScore), 750);
+      ballControls.celebrate(fromX, fromY);
+      const successTimer = setTimeout(() => onSuccessRef.current(finalScore), 750);
       timeoutsRef.current.push(successTimer);
     } else {
-      ballControls.start({
-        x: 0,
-        y: -90,
-        rotate: 0,
-        scaleX: 1,
-        scaleY: 1,
-        transition: { duration: 0.35, ease: 'easeOut' },
-      });
+      ballControls.rest(fromX, fromY);
       audioService.playSadDefeatSound();
-      if (onFail) {
-        onFail(finalScore);
+      if (onFailRef.current) {
+        onFailRef.current(finalScore);
       }
     }
-  }, [ballControls, beatMs, onFail, onSuccess, pattern]);
+  }, [ballControls, beatMs, pattern]);
 
   useEffect(() => {
     finishExerciseRef.current = finishExercise;
@@ -293,7 +531,7 @@ export function useRhythmEngine({
 
   const handleTap = useCallback(
     (instrument: 'kick' | 'clap') => {
-      if (phase !== 'playing' || !isRunningRef.current) return;
+      if (phaseRef.current !== 'playing' || !isRunningRef.current) return;
       if (userTapsRef.current.length >= pattern.length) return;
 
       triggerBallJump(instrument);
@@ -347,7 +585,7 @@ export function useRhythmEngine({
         }, 400);
       }
     },
-    [beatMs, pattern, phase, triggerBallJump]
+    [addFloating, beatMs, pattern, triggerBallJump]
   );
 
   useEffect(() => {

@@ -28,3 +28,12 @@ export interface UserTapRecord {
   pulseIndex?: number;
   deviationMs?: number;
 }
+
+export interface RhythmBallController {
+  attach: (el: HTMLDivElement | null) => void;
+  hoverCenter: (fromX?: number, fromY?: number) => void;
+  countInPulse: () => void;
+  jumpTo: (target: 'kick' | 'clap', fromX: number, fromY: number) => void;
+  celebrate: (fromX: number, fromY: number) => void;
+  rest: (fromX: number, fromY: number) => void;
+}
