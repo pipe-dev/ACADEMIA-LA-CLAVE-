@@ -51,6 +51,12 @@ export const CuteCharacterFucsia = React.forwardRef<
     []
   );
 
+  React.useEffect(() => {
+    return () => {
+      if (blushTimer.current) clearTimeout(blushTimer.current);
+    };
+  }, []);
+
   const charBody = (
     <div className={styles['fuchsia-char']}>
       <div className={styles['fuchsia-body']}>

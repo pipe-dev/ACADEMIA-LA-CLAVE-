@@ -29,6 +29,12 @@ export const CuteCharacterNaranja = React.forwardRef<
     []
   );
 
+  React.useEffect(() => {
+    return () => {
+      if (tongueTimer.current) clearTimeout(tongueTimer.current);
+    };
+  }, []);
+
   return (
     <div className={styles.stage}>
       <div className={styles['shadow-ground']}></div>

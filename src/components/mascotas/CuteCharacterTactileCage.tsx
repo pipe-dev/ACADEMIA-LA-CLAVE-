@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   JellyPhysicsConfig,
   useTactileJellyPhysics,
@@ -67,6 +67,7 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
   style = {},
 }) => {
   const cageRef = useRef<HTMLDivElement>(null);
+  const cageRectRef = useRef<DOMRect | null>(null);
   const dragStartRef = useRef<{x: number; y: number; time: number} | null>(null);
   const lastStretchBucketRef = useRef<number>(0);
   const lastStretchTimeRef = useRef<number>(0);
@@ -84,13 +85,20 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
   const getLocalCoords = useCallback((clientX: number, clientY: number) => {
     const el = cageRef.current;
     if (!el) return {x: 0, y: 0, width: 0, height: 0};
-    const rect = el.getBoundingClientRect();
+    if (!cageRectRef.current) {
+      cageRectRef.current = el.getBoundingClientRect();
+    }
+    const rect = cageRectRef.current;
     return {
       x: clientX - rect.left,
       y: clientY - rect.top,
       width: rect.width,
       height: rect.height,
     };
+  }, []);
+
+  const handlePointerEnter = useCallback(() => {
+    cageRectRef.current = null;
   }, []);
 
   const handlePointerDown = useCallback(
@@ -119,8 +127,6 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      const coords = getLocalCoords(e.clientX, e.clientY);
-
       if (dragStartRef.current) {
         const dx = e.clientX - dragStartRef.current.x;
         const dy = e.clientY - dragStartRef.current.y;
@@ -147,10 +153,13 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
         }
 
         onPressMove?.(e.clientX, e.clientY);
-      } else if (coords.width > 0) {
-        // Hover: direccion normalizada de -1 (izq) a 1 (der)
-        const dir = (coords.x - coords.width / 2) / (coords.width / 2);
-        triggerHover(dir);
+      } else if (e.pointerType !== 'touch') {
+        const coords = getLocalCoords(e.clientX, e.clientY);
+        if (coords.width > 0) {
+          // Hover: direccion normalizada de -1 (izq) a 1 (der)
+          const dir = (coords.x - coords.width / 2) / (coords.width / 2);
+          triggerHover(dir);
+        }
       }
     },
     [getLocalCoords, updateDrag, triggerHover, onPressMove, onStretchProgress]
@@ -207,10 +216,21 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
   );
 
   const handlePointerLeave = useCallback(() => {
+    cageRectRef.current = null;
     if (!dragStartRef.current) {
       clearHover();
     }
   }, [clearHover]);
+
+  const waveContextValue = useMemo(
+    () => ({
+      waveAmp: state.waveAmp ?? 0,
+      wavePhase: state.wavePhase ?? 0,
+      isInteracting: state.isInteracting,
+      stretch: state.scaleY - 1,
+    }),
+    [state.waveAmp, state.wavePhase, state.isInteracting, state.scaleY]
+  );
 
   const isActive = state.isInteracting || state.isSettling;
   const transformStyle: React.CSSProperties = isActive
@@ -228,20 +248,14 @@ export const CuteCharacterTactileCage: React.FC<CuteCharacterTactileCageProps> =
       ref={cageRef}
       className={`${styles.cage} ${className}`}
       style={{...style, ...transformStyle}}
+      onPointerEnter={handlePointerEnter}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={handlePointerLeave}
     >
-      <TactileWaveContext.Provider
-        value={{
-          waveAmp: state.waveAmp ?? 0,
-          wavePhase: state.wavePhase ?? 0,
-          isInteracting: state.isInteracting,
-          stretch: state.scaleY - 1,
-        }}
-      >
+      <TactileWaveContext.Provider value={waveContextValue}>
         {children}
       </TactileWaveContext.Provider>
     </div>

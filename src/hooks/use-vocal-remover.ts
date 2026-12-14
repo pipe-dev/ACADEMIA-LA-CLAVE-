@@ -32,10 +32,13 @@ export function useVocalRemover(initialVideoId?: string) {
   const [isFinished, setIsFinished] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const primedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const loadSeqRef = useRef<number>(0);
   const mediaElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const isUserPausedRef = useRef<boolean>(true);
   const isFinishedRef = useRef<boolean>(false);
+  const wantsAutoPlayRef = useRef<boolean>(false);
 
   // ─── Nodos DSP Tri-Banda (v1.0.41) ───
   const splitterRef = useRef<ChannelSplitterNode | null>(null);
@@ -128,8 +131,16 @@ export function useVocalRemover(initialVideoId?: string) {
     }
   }, []);
 
-  const destroy = useCallback(() => {
+  const destroy = useCallback((preservePrimed: boolean = false) => {
+    loadSeqRef.current++;
     isUserPausedRef.current = true;
+    if (!preservePrimed && primedAudioRef.current) {
+      try {
+        primedAudioRef.current.pause();
+        primedAudioRef.current.removeAttribute('src');
+      } catch {}
+      primedAudioRef.current = null;
+    }
     if (mediaElementSourceRef.current) {
       try {
         mediaElementSourceRef.current.disconnect();
@@ -234,29 +245,85 @@ export function useVocalRemover(initialVideoId?: string) {
     if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
       ctx.resume().catch(() => {});
     }
+
+    if (typeof window === 'undefined') return;
+    try {
+      if (primedAudioRef.current) {
+        try {
+          primedAudioRef.current.pause();
+          primedAudioRef.current.removeAttribute('src');
+        } catch {}
+      }
+      const primed = new Audio();
+      primed.preload = 'auto';
+      primed.setAttribute('playsinline', 'true');
+      primed.setAttribute('webkit-playsinline', 'true');
+      primed.volume = 1.0;
+      primed.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+      primed.play().catch(() => {});
+      primedAudioRef.current = primed;
+    } catch {}
   }, []);
 
   const initAudio = useCallback(async (
-    videoIdToUse?: string, 
-    initialVocalLevel: number = 0, 
+    videoIdToUse?: string,
+    initialVocalLevel: number = 0,
     initialDrumBoost: number = 1.0,
-    autoPlay: boolean = true
-  ) => {
+    autoPlay: boolean = true,
+    streamToken?: string
+  ): Promise<boolean> => {
     const vid = videoIdToUse || initialVideoId;
-    if (!vid) return;
+    if (!vid) return false;
 
-    destroy();
+    const primed = primedAudioRef.current;
+    primedAudioRef.current = null;
+
+    destroy(true);
+    const currentLoadSeq = ++loadSeqRef.current;
     isUserPausedRef.current = false;
     isFinishedRef.current = false;
+    wantsAutoPlayRef.current = autoPlay;
 
     try {
-      const audioUrl = `/api/yt-audio?videoId=${vid}`;
+      let resolvedToken = streamToken;
+      if (!resolvedToken) {
+        try {
+          const tokRes = await fetch(`/api/yt-audio?videoId=${encodeURIComponent(vid)}&mode=token`, {
+            cache: 'no-store',
+          });
+          if (tokRes.ok) {
+            const tokData = await tokRes.json().catch(() => null);
+            if (tokData?.token) {
+              resolvedToken = String(tokData.token);
+            }
+          }
+        } catch {}
+      }
 
-      const audio = new Audio();
-      audio.crossOrigin = "anonymous";
-      audio.preload = "auto";
-      audio.setAttribute('playsinline', 'true');
-      audio.setAttribute('webkit-playsinline', 'true');
+      if (loadSeqRef.current !== currentLoadSeq) {
+        if (primed) {
+          try {
+            primed.pause();
+            primed.removeAttribute('src');
+          } catch {}
+        }
+        return false;
+      }
+
+      const audioUrl = resolvedToken
+        ? `/api/yt-audio?videoId=${vid}&st=${encodeURIComponent(resolvedToken)}`
+        : `/api/yt-audio?videoId=${vid}`;
+
+      let audio: HTMLAudioElement;
+      if (primed) {
+        try { primed.pause(); } catch {}
+        audio = primed;
+      } else {
+        audio = new Audio();
+        audio.preload = "auto";
+        audio.setAttribute('playsinline', 'true');
+        audio.setAttribute('webkit-playsinline', 'true');
+      }
       audio.src = audioUrl;
       audio.volume = 1.0;
       audioRef.current = audio;
@@ -534,6 +601,12 @@ export function useVocalRemover(initialVideoId?: string) {
       audio.addEventListener('canplay', () => {
         if (audioRef.current !== audio) return;
         setIsReady(true);
+        if (audio.paused && wantsAutoPlayRef.current && !isUserPausedRef.current && !isFinishedRef.current) {
+          audio.play().then(() => {
+            setIsPlaying(true);
+            setIsFinished(false);
+          }).catch(() => {});
+        }
       });
       audio.addEventListener('canplaythrough', () => {
         if (audioRef.current !== audio) return;
@@ -582,10 +655,13 @@ export function useVocalRemover(initialVideoId?: string) {
         if (audioRef.current !== audio) return;
         isFinishedRef.current = true;
         isUserPausedRef.current = true;
+        wantsAutoPlayRef.current = false;
         setIsPlaying(false); 
         setIsFinished(true); 
       });
       let retryCount = 0;
+      let finishWait: ((ok: boolean) => void) | null = null;
+
       audio.addEventListener('error', () => {
         if (audioRef.current !== audio) return;
         const mediaErr = audio.error;
@@ -597,54 +673,68 @@ export function useVocalRemover(initialVideoId?: string) {
         if (retryCount < 2) {
           retryCount++;
           console.info(`[Audio DSP] Reintentando transmisión directa (${retryCount}/2)...`);
-          audio.src = `/api/yt-audio?videoId=${vid}&retry=${retryCount}&t=${Date.now()}`;
+          const tokenParam = resolvedToken ? `&st=${encodeURIComponent(resolvedToken)}` : '';
+          audio.src = `/api/yt-audio?videoId=${vid}${tokenParam}&retry=${retryCount}&t=${Date.now()}`;
           audio.load();
-          audio.play().catch(() => {});
+          if (!isUserPausedRef.current) {
+            audio.play().catch(() => {});
+          }
           return;
         }
         setError('Error al transmitir el audio en el motor DSP.');
+        finishWait?.(false);
       });
-      
+
       audio.load();
 
-      // Esperar a que el audio tenga datos suficientes (canplay / loadeddata) antes de resolver initAudio
-      // Esto evita que el modal de carga salte prematuramente y asegura que al entrar al escenario
-      // el elemento ya esté cargado con su duración real y listo para sonar de inmediato.
-      await new Promise<void>((resolve) => {
+      // Esperar a que el audio tenga datos suficientes antes de resolver initAudio.
+      // No resolvemos prematuramente en el primer 'error' para dejar actuar a los reintentos.
+      const loadedOk = await new Promise<boolean>((resolve) => {
         let resolved = false;
-        const onReady = () => {
-          if (!resolved) {
-            resolved = true;
-            if (audio.duration && !isNaN(audio.duration)) {
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+        const finish = (ok: boolean) => {
+          if (resolved) return;
+          resolved = true;
+          if (timeoutId) clearTimeout(timeoutId);
+          finishWait = null;
+          cleanup();
+          if (ok) {
+            if (audio.duration && !isNaN(audio.duration) && Number.isFinite(audio.duration)) {
               setDuration(audio.duration);
             }
             setIsReady(true);
-            cleanup();
-            resolve();
+            if (autoPlay && audio.paused && !isUserPausedRef.current && !isFinishedRef.current) {
+              audio.play().then(() => {
+                setIsPlaying(true);
+                setIsFinished(false);
+              }).catch(() => {});
+            }
           }
+          resolve(ok);
         };
+        finishWait = finish;
+
+        const onReady = () => finish(true);
         const cleanup = () => {
           audio.removeEventListener('canplay', onReady);
           audio.removeEventListener('loadeddata', onReady);
           audio.removeEventListener('loadedmetadata', onReady);
-          audio.removeEventListener('error', onReady);
         };
 
         audio.addEventListener('canplay', onReady);
         audio.addEventListener('loadeddata', onReady);
         audio.addEventListener('loadedmetadata', onReady);
-        audio.addEventListener('error', onReady);
 
         if (audio.readyState >= 2) {
-          onReady();
+          finish(true);
           return;
         }
 
-        // Timeout de seguridad de 5s para no bloquear si la conexión es lenta
-        setTimeout(onReady, 5000);
+        // Timeout de seguridad de 8s para no bloquear en conexiones lentas
+        timeoutId = setTimeout(() => finish(false), 8000);
       });
 
-      if (autoPlay) {
+      if (autoPlay && loadedOk) {
         if (ctx.state !== 'running' && ctx.state !== 'closed') {
           ctx.resume().catch(() => {});
         }
@@ -655,8 +745,10 @@ export function useVocalRemover(initialVideoId?: string) {
           console.warn('Autoplay bloqueado por el navegador (requiere interacción táctil):', err);
         });
       }
+      return loadedOk;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al inicializar Web Audio');
+      return false;
     }
   }, [initialVideoId, destroy, updateMix]);
 
@@ -670,6 +762,11 @@ export function useVocalRemover(initialVideoId?: string) {
     try {
       isUserPausedRef.current = false;
       isFinishedRef.current = false;
+      wantsAutoPlayRef.current = true;
+      if (audioRef.current.error) {
+        setError(null);
+        audioRef.current.load();
+      }
       if (audioContextRef.current.state !== 'running' && audioContextRef.current.state !== 'closed') {
         await audioContextRef.current.resume();
       }
@@ -685,6 +782,7 @@ export function useVocalRemover(initialVideoId?: string) {
 
   const pause = useCallback(() => {
     isUserPausedRef.current = true;
+    wantsAutoPlayRef.current = false;
     if (audioRef.current) {
       audioRef.current.pause();
     }

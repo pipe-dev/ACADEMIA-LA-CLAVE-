@@ -11,6 +11,8 @@ interface AnimatedSkyBackgroundProps {
   dynamicDayCycle?: boolean;
   cycleDuration?: number; // Duracion base por fase en segundos (default: 7.0)
   randomizeDuration?: boolean; // Variacion aleatoria en cada fase (default: true)
+  paused?: boolean; // Pausa renderizado continuo cuando está cubierto (p. ej. splash)
+  maxFps?: number; // Límite de FPS opcional (por defecto adapta 32fps en gama baja / 60fps en alta)
 }
 
 export function createCloudSpriteDrawer(shadowColor: string, keySuffix = '') {
@@ -205,26 +207,28 @@ function getPhasePalette(phase: number): SkyPalette {
   }
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpRGB(c1: RGB, c2: RGB, t: number): RGB {
-  return [
-    Math.round(lerp(c1[0], c2[0], t)),
-    Math.round(lerp(c1[1], c2[1], t)),
-    Math.round(lerp(c1[2], c2[2], t)),
-  ];
-}
-
-function rgbToString(c: RGB): string {
-  return `rgb(${c[0]},${c[1]},${c[2]})`;
+function lerpChannel(a: number, b: number, t: number): number {
+  return Math.round(a + (b - a) * t);
 }
 
 function getPhaseDuration(base: number, randomize: boolean): number {
   if (!randomize) return base;
   // Variación aleatoria orgánica (+- 1.4s alrededor de la base)
   return Math.max(4.5, base + (Math.random() * 2.8 - 1.4));
+}
+
+function isLowEndEnvironment(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const cores = navigator.hardwareConcurrency;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  return Boolean(
+    reducedMotion ||
+      (typeof cores === 'number' && cores > 0 && cores <= 4) ||
+      (typeof mem === 'number' && mem > 0 && mem <= 4)
+  );
 }
 
 export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
@@ -234,8 +238,19 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
   dynamicDayCycle = true,
   cycleDuration = 7.0,
   randomizeDuration = true,
+  paused = false,
+  maxFps,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef(paused);
+  const resumeLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused) {
+      resumeLoopRef.current?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -243,7 +258,7 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
-    let animFrameId: number;
+    let animFrameId: number | null = null;
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
 
@@ -261,8 +276,11 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
     let cloudCount = 10;
     let targetCount = cloudCount;
     let changeTimer = 4;
-    let lastRender = 0;
+    let lastRender = performance.now();
     let skyGradCache: CanvasGradient | null = null;
+    let lastGradK1 = -1;
+    let lastGradK2 = -1;
+    let lastGradK3 = -1;
 
     // Estado del ciclo de día dinámico
     let currentPhase = 0; // 0: Día, 1: Atardecer, 2: Noche, 3: Amanecer
@@ -373,15 +391,32 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       createForegroundCloud(Math.random() * width + 550),
     ];
 
-    const FRAME_MS = 1000 / 60;
+    const resolvedFps = maxFps ?? (isLowEndEnvironment() ? 32 : 60);
+    const FRAME_MS = 1000 / resolvedFps;
     let acc = 0;
 
-    const render = (now: number) => {
-      animFrameId = requestAnimationFrame(render);
-      acc += now - lastRender;
+    const scheduleNext = () => {
+      if (pausedRef.current || document.hidden) {
+        animFrameId = null;
+        return;
+      }
+      if (animFrameId === null) {
+        animFrameId = requestAnimationFrame(tick);
+      }
+    };
+
+    const drawFrame = (now: number, force = false) => {
+      const dtMs = Math.max(0, now - lastRender);
       lastRender = now;
-      if (acc < FRAME_MS - 2) return;
-      const dtSec = Math.min(0.05, acc / 1000);
+      if (!force) {
+        acc += dtMs;
+        if (acc < FRAME_MS - 2) {
+          scheduleNext();
+          return;
+        }
+      }
+      const dtSec = force ? 0 : Math.min(0.1, acc / 1000);
+      const dtFrames = dtSec * 60;
       acc = 0;
 
       changeTimer -= dtSec;
@@ -413,15 +448,31 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
           nightFactor = 1 - smoothT;
         }
 
-        const currentTop = lerpRGB(currentFrom.top, currentTo.top, smoothT);
-        const currentMid = lerpRGB(currentFrom.mid, currentTo.mid, smoothT);
-        const currentBottom = lerpRGB(currentFrom.bottom, currentTo.bottom, smoothT);
+        const tR = lerpChannel(currentFrom.top[0], currentTo.top[0], smoothT);
+        const tG = lerpChannel(currentFrom.top[1], currentTo.top[1], smoothT);
+        const tB = lerpChannel(currentFrom.top[2], currentTo.top[2], smoothT);
+        const mR = lerpChannel(currentFrom.mid[0], currentTo.mid[0], smoothT);
+        const mG = lerpChannel(currentFrom.mid[1], currentTo.mid[1], smoothT);
+        const mB = lerpChannel(currentFrom.mid[2], currentTo.mid[2], smoothT);
+        const bR = lerpChannel(currentFrom.bottom[0], currentTo.bottom[0], smoothT);
+        const bG = lerpChannel(currentFrom.bottom[1], currentTo.bottom[1], smoothT);
+        const bB = lerpChannel(currentFrom.bottom[2], currentTo.bottom[2], smoothT);
 
-        const sg = ctx.createLinearGradient(0, 0, 0, height);
-        sg.addColorStop(0, rgbToString(currentTop));
-        sg.addColorStop(0.55, rgbToString(currentMid));
-        sg.addColorStop(1, rgbToString(currentBottom));
-        ctx.fillStyle = sg;
+        const k1 = (tR << 16) | (tG << 8) | tB;
+        const k2 = (mR << 16) | (mG << 8) | mB;
+        const k3 = (bR << 16) | (bG << 8) | bB;
+
+        if (!skyGradCache || k1 !== lastGradK1 || k2 !== lastGradK2 || k3 !== lastGradK3) {
+          const sg = ctx.createLinearGradient(0, 0, 0, height);
+          sg.addColorStop(0, `rgb(${tR},${tG},${tB})`);
+          sg.addColorStop(0.55, `rgb(${mR},${mG},${mB})`);
+          sg.addColorStop(1, `rgb(${bR},${bG},${bB})`);
+          skyGradCache = sg;
+          lastGradK1 = k1;
+          lastGradK2 = k2;
+          lastGradK3 = k3;
+        }
+        ctx.fillStyle = skyGradCache;
         ctx.fillRect(0, 0, width, height);
 
         if (cycleTimer >= currentPhaseDuration) {
@@ -453,8 +504,8 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       // Partículas de textura ascendentes (con adaptación a noche/atardecer)
       for (let i = 0; i < bgTextureParticles.length; i++) {
         const pt = bgTextureParticles[i];
-        pt.x += pt.vx;
-        pt.y += pt.vy * cloudSpeed;
+        pt.x += pt.vx * dtFrames;
+        pt.y += pt.vy * cloudSpeed * dtFrames;
 
         if (pt.y < -20) {
           pt.y = height + 20;
@@ -490,7 +541,7 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       // Nubes de fondo con sombras suaves
       for (let i = bgClouds.length - 1; i >= 0; i--) {
         const cloud = bgClouds[i];
-        cloud.x += cloud.speed;
+        cloud.x += cloud.speed * dtFrames;
 
         if (cloud.x > width + 300) {
           if (bgClouds.length < targetCount) {
@@ -525,7 +576,7 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
       // Nubes de primer plano
       for (let index = 0; index < fgClouds.length; index++) {
         const cloud = fgClouds[index];
-        cloud.x += cloud.speed;
+        cloud.x += cloud.speed * dtFrames;
 
         if (cloud.x > width + 300) {
           fgClouds[index] = createForegroundCloud();
@@ -535,15 +586,45 @@ export const AnimatedSkyBackground: React.FC<AnimatedSkyBackgroundProps> = ({
         const fgOpacity = nightFactor > 0.1 ? 1.0 - 0.2 * nightFactor : 1.0;
         drawCloudSprite(ctx, cloud.x, cloud.y, cloud.scale, cloud.color, false, fgOpacity);
       }
+
+      scheduleNext();
     };
 
-    render(performance.now());
+    const tick = (now: number) => {
+      animFrameId = null;
+      if (pausedRef.current || document.hidden) return;
+      drawFrame(now, false);
+    };
+
+    const resumeLoop = () => {
+      if (pausedRef.current || document.hidden) return;
+      if (animFrameId === null) {
+        lastRender = performance.now();
+        acc = FRAME_MS;
+        animFrameId = requestAnimationFrame(tick);
+      }
+    };
+    resumeLoopRef.current = resumeLoop;
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        resumeLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Pinta el primer fotograma de inmediato y arranca el ciclo si no está pausado
+    drawFrame(lastRender, true);
 
     return () => {
+      resumeLoopRef.current = null;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(animFrameId);
+      if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId);
+      }
     };
-  }, [theme, cloudSpeed, dynamicDayCycle, cycleDuration, randomizeDuration]);
+  }, [theme, cloudSpeed, dynamicDayCycle, cycleDuration, randomizeDuration, maxFps]);
 
   return (
     <div className={`fixed inset-0 z-0 w-screen h-screen overflow-hidden select-none pointer-events-none ${className}`}>

@@ -21,6 +21,8 @@ import { PATCH as patchAdminUserRoute, DELETE as deleteAdminUserRoute } from '..
 import { GET as getAdminBackupRoute, POST as postAdminBackupRoute } from '../../app/api/admin/backup/route';
 import { POST as postUploadAvatarRoute } from '../../app/api/upload/avatar/route';
 import { GET as getYtSearchRoute } from '../../app/api/yt-search/route';
+import { GET as getYtAudioRoute } from '../../app/api/yt-audio/route';
+import { signYtAudioToken, verifyYtAudioToken } from '../ytAudioToken';
 import { GET as getLyricsRoute } from '../../app/api/lyrics/route';
 import { GET as getTopTracksRoute } from '../../app/api/top-tracks/route';
 
@@ -645,6 +647,20 @@ async function runIntegrationSecurityAssertions() {
 
     const unauthYt = await getYtSearchRoute(new Request('http://localhost:9005/api/yt-search?q=test'));
     assert.equal(unauthYt.status, 401);
+    const unauthYtAudio = await getYtAudioRoute(new Request('http://localhost:9005/api/yt-audio?videoId=kJQP7kiw5Fk'));
+    assert.equal(unauthYtAudio.status, 401);
+    const scopedAudioToken = await signYtAudioToken('usr_test_stream', 'kJQP7kiw5Fk');
+    assert.ok(scopedAudioToken, 'signed yt audio token must be created');
+    assert.ok(await verifyYtAudioToken(scopedAudioToken, 'kJQP7kiw5Fk'));
+    assert.equal(await verifyYtAudioToken(scopedAudioToken, 'dQw4w9WgXcQ'), null);
+    const wrongVideoAudioRes = await getYtAudioRoute(
+      new Request(`http://localhost:9005/api/yt-audio?videoId=dQw4w9WgXcQ&st=${scopedAudioToken}`)
+    );
+    assert.equal(wrongVideoAudioRes.status, 401);
+    const mintWithStreamTokenRes = await getYtAudioRoute(
+      new Request(`http://localhost:9005/api/yt-audio?videoId=kJQP7kiw5Fk&mode=token&st=${scopedAudioToken}`)
+    );
+    assert.equal(mintWithStreamTokenRes.status, 401);
     const unauthLyrics = await getLyricsRoute(new Request('http://localhost:9005/api/lyrics?q=test'));
     assert.equal(unauthLyrics.status, 401);
     const unauthTop = await getTopTracksRoute(new Request('http://localhost:9005/api/top-tracks'));

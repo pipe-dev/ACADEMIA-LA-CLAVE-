@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
 import { checkRateLimitDistributed } from '@/lib/securityService';
+import { signYtAudioToken } from '@/lib/ytAudioToken';
 
 
 
@@ -160,7 +161,15 @@ export async function GET(request: Request) {
       videos = await searchHtmlScraper(finalQuery);
     }
 
-    return NextResponse.json((videos || []).slice(0, 12), {
+    const sliced = (videos || []).slice(0, 12);
+    const signedVideos = await Promise.all(
+      sliced.map(async (v) => ({
+        ...v,
+        playToken: await signYtAudioToken(authUser.id, v.id),
+      }))
+    );
+
+    return NextResponse.json(signedVideos, {
       headers: {
         'Cache-Control': 'private, no-store'
       }

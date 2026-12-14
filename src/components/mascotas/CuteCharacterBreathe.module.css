@@ -1,0 +1,39 @@
+.breatheLayer {
+  display: inline-block;
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: cuteBreathe var(--breath-dur, 2.4s) ease-in-out var(--breath-del, 0s) infinite alternate;
+}
+
+.swayLayer {
+  display: inline-block;
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: cuteSway var(--sway-dur, 3.3s) ease-in-out var(--sway-del, 0.3s) infinite alternate;
+}
+
+@keyframes cuteBreathe {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  100% {
+    transform: translate3d(0, var(--breath-y, -2px), 0)
+      scale3d(var(--breath-sx, 0.98), var(--breath-sy, 1.024), 1);
+  }
+}
+
+@keyframes cuteSway {
+  0% {
+    transform: skewX(0deg) rotate(0deg);
+  }
+  100% {
+    transform: skewX(var(--sway-skew, 0.8deg)) rotate(var(--sway-rot, 0.256deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breatheLayer,
+  .swayLayer {
+    animation: none;
+  }
+}
