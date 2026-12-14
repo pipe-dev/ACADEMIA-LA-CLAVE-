@@ -35,6 +35,8 @@ export class VoicePlaybackService {
   private static instance: VoicePlaybackService;
   private bufferCache: Map<string, AudioBuffer> = new Map();
   private lastAudioContext: AudioContext | null = null;
+  private clapNoiseBuffer: AudioBuffer | null = null;
+  private clapSampleRate = 0;
   private currentBufferSource: AudioBufferSourceNode | null = null;
   private currentGainNode: GainNode | null = null;
   private preloadingPromise: Promise<void> | null = null;
@@ -76,6 +78,8 @@ export class VoicePlaybackService {
 
   public clearCache(): void {
     this.bufferCache.clear();
+    this.clapNoiseBuffer = null;
+    this.clapSampleRate = 0;
   }
 
   public stopActiveSound(): void {
@@ -289,6 +293,28 @@ export class VoicePlaybackService {
     audioService.playFrequency(note.frequency, duration);
   }
 
+  private getOrCreateClapBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.clapNoiseBuffer && this.clapSampleRate === ctx.sampleRate) {
+      return this.clapNoiseBuffer;
+    }
+    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * 0.15));
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+    }
+    this.clapNoiseBuffer = buffer;
+    this.clapSampleRate = ctx.sampleRate;
+    return buffer;
+  }
+
+  public warmupRhythmPercussion(): void {
+    const ctx = this.getAudioContext();
+    if (!ctx) return;
+    if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
+    this.getOrCreateClapBuffer(ctx);
+  }
+
   /**
    * Percussion & Rhythm audio helpers
    */
@@ -310,6 +336,10 @@ export class VoicePlaybackService {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
 
     osc.start(t);
     osc.stop(t + 0.12);
@@ -325,16 +355,8 @@ export class VoicePlaybackService {
     if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     const t = time ?? ctx.currentTime;
 
-    const bufferSize = ctx.sampleRate * 0.15;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
-    }
-
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getOrCreateClapBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -348,6 +370,11 @@ export class VoicePlaybackService {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    noise.onended = () => {
+      noise.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
 
     noise.start(t);
     noise.stop(t + 0.15);
@@ -374,6 +401,10 @@ export class VoicePlaybackService {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
 
     osc.start(t);
     osc.stop(t + 0.04);

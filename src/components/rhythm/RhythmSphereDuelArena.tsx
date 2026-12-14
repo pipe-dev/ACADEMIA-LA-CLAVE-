@@ -139,7 +139,12 @@ const RhythmRoundRunner: React.FC<RhythmRoundRunnerProps> = ({
     autoStart,
   });
 
+  const latestScoreRef = useRef(score);
+  const latestComboRef = useRef(combo);
+
   useEffect(() => {
+    latestScoreRef.current = score;
+    latestComboRef.current = combo;
     onLiveUpdate(score, combo, phase);
   }, [score, combo, phase, onLiveUpdate]);
 
@@ -147,10 +152,10 @@ const RhythmRoundRunner: React.FC<RhythmRoundRunnerProps> = ({
     (instrument: 'kick' | 'clap') => {
       handleTap(instrument);
       if (onTapInstrument) {
-        onTapInstrument(instrument, score, combo);
+        onTapInstrument(instrument, latestScoreRef.current, latestComboRef.current);
       }
     },
-    [handleTap, onTapInstrument, score, combo]
+    [handleTap, onTapInstrument]
   );
 
   return (
