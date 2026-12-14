@@ -63,6 +63,8 @@ export const TunerRhythmView: React.FC<TunerRhythmViewProps> = ({
         ballControls={ballControls}
         floatingTexts={floatingTexts}
         combo={combo}
+        variant="theme"
+        onReplayGuide={startExercise}
       />
 
       {/* Control Buttons: 3D Tactile Arcade Triggers */}

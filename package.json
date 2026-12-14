@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "1.0.75",
+  "version": "1.0.76",
   "private": true,
   "scripts": {
     "dev": "node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack -p 9005",
@@ -11,7 +11,7 @@
     "deploy:worker": "wrangler deploy --no-upload-source-maps --keep-vars",
     "start": "next start",
     "test": "npm run test:unit",
-    "test:unit": "npx tsx src/utils/__tests__/pitchUtils.test.ts && npx tsx src/utils/__tests__/livesEngine.test.ts && npx tsx src/components/__tests__/AuraShieldRing.test.ts && npx tsx src/utils/__tests__/vocalNotePool.test.ts && npx tsx src/components/vocal-range/__tests__/vocalRangeUtils.test.ts && npx tsx src/utils/__tests__/vocalRangeHelper.test.ts && npx tsx src/components/breathing/__tests__/breathingEngine.test.ts && npx tsx src/lib/__tests__/securityAndAuth.test.ts",
+    "test:unit": "npx tsx src/utils/__tests__/pitchUtils.test.ts && npx tsx src/utils/__tests__/livesEngine.test.ts && npx tsx src/components/__tests__/AuraShieldRing.test.ts && npx tsx src/utils/__tests__/vocalNotePool.test.ts && npx tsx src/components/vocal-range/__tests__/vocalRangeUtils.test.ts && npx tsx src/utils/__tests__/vocalRangeHelper.test.ts && npx tsx src/components/breathing/__tests__/breathingEngine.test.ts && npx tsx src/components/rhythm/__tests__/rhythmScoring.test.ts && npx tsx src/lib/__tests__/securityAndAuth.test.ts",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:touch": "node --use-system-ca scripts/test-bottom-nav-first-touch.mjs",
