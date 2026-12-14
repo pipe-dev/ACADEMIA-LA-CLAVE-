@@ -75,6 +75,13 @@ export default function RootLayout({
                     }
                   });
                 }
+                document.addEventListener('contextmenu', function(e) {
+                  var target = e.target;
+                  if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
+                    return;
+                  }
+                  e.preventDefault();
+                });
               }
             `,
           }}

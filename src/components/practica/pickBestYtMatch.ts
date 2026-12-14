@@ -10,6 +10,7 @@ export interface YtSearchVideo {
   title: string;
   channel?: string;
   thumbnail?: string;
+  playToken?: string;
 }
 
 interface ScoredVideo {

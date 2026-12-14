@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { animate } from 'motion/react';
+import React from 'react';
+import styles from './CuteCharacterBreathe.module.css';
 
 export interface CuteCharacterBreatheProps {
   children: React.ReactNode;
@@ -19,8 +19,7 @@ export interface CuteCharacterBreatheProps {
 /**
  * CuteCharacterBreathe
  * Componente envoltorio de animacion de respiracion organica para mascotas.
- * Aplica deformaciones sinusoidales suaves (Lissajous) en scaleX, scaleY y skewX
- * ancladas a 'bottom center' con motion/react nativo.
+ * Ejecuta deformaciones sinusoidales (Lissajous) en GPU CSS sin consumo JS por frame.
  */
 export const CuteCharacterBreathe: React.FC<CuteCharacterBreatheProps> = ({
   children,
@@ -34,64 +33,31 @@ export const CuteCharacterBreathe: React.FC<CuteCharacterBreatheProps> = ({
   className = '',
   style,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const breatheVars = {
+    '--breath-dur': `${breathDuration}s`,
+    '--breath-del': `${delay}s`,
+    '--breath-sx': `${1 - scaleXDelta}`,
+    '--breath-sy': `${1 + scaleYDelta}`,
+    '--breath-y': `${yDelta}px`,
+    ...style,
+  } as React.CSSProperties;
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const anim1 = animate(
-      el,
-      {
-        scaleY: [1, 1 + scaleYDelta],
-        scaleX: [1, 1 - scaleXDelta],
-        y: [0, yDelta],
-      },
-      {
-        duration: breathDuration,
-        ease: 'easeInOut',
-        repeat: Infinity,
-        repeatType: 'reverse',
-        delay,
-      }
-    );
-
-    let anim2: { stop: () => void } | null = null;
-    if (skewDelta !== 0) {
-      anim2 = animate(
-        el,
-        {
-          skewX: [0, skewDelta],
-          rotate: [0, skewDelta * 0.32],
-        },
-        {
-          duration: swayDuration,
-          ease: 'easeInOut',
-          repeat: Infinity,
-          repeatType: 'reverse',
-          delay: delay + 0.3,
-        }
-      );
-    }
-
-    return () => {
-      anim1.stop();
-      anim2?.stop();
-    };
-  }, [breathDuration, swayDuration, delay, scaleYDelta, scaleXDelta, skewDelta, yDelta]);
+  const swayVars = {
+    '--sway-dur': `${swayDuration}s`,
+    '--sway-del': `${delay + 0.3}s`,
+    '--sway-skew': `${skewDelta}deg`,
+    '--sway-rot': `${skewDelta * 0.32}deg`,
+  } as React.CSSProperties;
 
   return (
-    <div
-      ref={containerRef}
-      className={className}
-      style={{
-        transformOrigin: 'bottom center',
-        willChange: 'transform',
-        display: 'inline-block',
-        ...style,
-      }}
-    >
-      {children}
+    <div className={`${styles.breatheLayer} ${className}`} style={breatheVars}>
+      {skewDelta !== 0 ? (
+        <div className={styles.swayLayer} style={swayVars}>
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </div>
   );
 };

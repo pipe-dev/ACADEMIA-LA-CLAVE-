@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   CharacterMorado,
   CharacterFucsia,
@@ -55,6 +55,8 @@ const DEFAULT_SCALE = 420 / DESIGN_WIDTH;
 const SLOT_JUMP_DELAYS = [0.04, 0.0, 0.08, 0.05];
 const SLOT_JUMP_HEIGHTS = [-32, -42, -46, -34];
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 interface CharacterSlot {
   left: number;
   bottom: number;
@@ -82,10 +84,20 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
   onReady,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const lookRef = useRef({x: 0, y: 0});
+  const lookRafRef = useRef<number | null>(null);
   const [scale, setScale] = useState(DEFAULT_SCALE);
-  const [look, setLook] = useState({x: 0, y: 0});
 
-  // Seguimiento del cursor activo tras completar la caravana de entrada (~1.9s)
+  const getCachedRect = useCallback(() => {
+    const el = wrapRef.current;
+    if (!el) return null;
+    if (!rectRef.current) {
+      rectRef.current = el.getBoundingClientRect();
+    }
+    return rectRef.current;
+  }, []);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     setReady(false);
@@ -168,12 +180,13 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
     ) => {
       let active = true;
       let timer: ReturnType<typeof setTimeout>;
+      let endTimer: ReturnType<typeof setTimeout>;
       const run = () => {
         const delay = minMs + Math.random() * (maxMs - minMs);
         timer = setTimeout(() => {
           if (!active) return;
           setBlink(true);
-          setTimeout(() => {
+          endTimer = setTimeout(() => {
             if (active) setBlink(false);
           }, 130);
           run();
@@ -183,6 +196,7 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
       return () => {
         active = false;
         clearTimeout(timer);
+        clearTimeout(endTimer);
       };
     };
 
@@ -263,44 +277,30 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
     ? 0.75
     : typingProgress;
 
-  const handleLook = (e: MouseEvent) => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    const x = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
-    const y = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
-    setLook({x, y});
-  };
-
   const tactileCanvasRef = useRef<CuteTactileCanvasRef>(null);
 
   const handleRippleTrigger = useCallback(
     (clientX: number, clientY: number, intensity: number) => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
+      const rect = getCachedRect();
+      if (!rect || rect.width === 0 || rect.height === 0) return;
       const currentScale = rect.width / DESIGN_WIDTH;
       const stageX = (clientX - rect.left) / currentScale;
       const stageY = (clientY - rect.top) / currentScale;
       tactileCanvasRef.current?.spawnRipple(stageX, stageY, intensity);
     },
-    []
+    [getCachedRect]
   );
 
   const handleTouchGlow = useCallback(
     (clientX: number, clientY: number, active: boolean) => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
+      const rect = getCachedRect();
+      if (!rect || rect.width === 0 || rect.height === 0) return;
       const currentScale = rect.width / DESIGN_WIDTH;
       const stageX = (clientX - rect.left) / currentScale;
       const stageY = (clientY - rect.top) / currentScale;
       tactileCanvasRef.current?.setTouchGlow(stageX, stageY, active);
     },
-    []
+    [getCachedRect]
   );
 
   const handlePressMove = useCallback(
@@ -534,16 +534,88 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
     },
   ];
 
-  useEffect(() => {
-    window.addEventListener('mousemove', handleLook);
-    return () => window.removeEventListener('mousemove', handleLook);
+  const overrideLook = useMemo(
+    () =>
+      submitHovered
+        ? {x: 0.35, y: 0.65}
+        : reveal
+        ? {x: 0.65, y: 0.15}
+        : excited
+        ? {x: 0.65, y: -0.1}
+        : !ready
+        ? {x: 0, y: 0}
+        : null,
+    [submitHovered, reveal, excited, ready]
+  );
+
+  const overrideLookRef = useRef(overrideLook);
+
+  const applyLookVars = useCallback((x: number, y: number) => {
+    const stageEl = stageRef.current;
+    if (!stageEl) return;
+    stageEl.style.setProperty('--look-x', x.toFixed(3));
+    stageEl.style.setProperty('--look-y', y.toFixed(3));
   }, []);
 
   useEffect(() => {
+    overrideLookRef.current = overrideLook;
+    if (overrideLook) {
+      applyLookVars(overrideLook.x, overrideLook.y);
+    } else {
+      applyLookVars(lookRef.current.x, lookRef.current.y);
+    }
+  }, [applyLookVars, overrideLook]);
+
+  useEffect(() => {
+    let pendingX = 0;
+    let pendingY = 0;
+
+    const flushLook = () => {
+      lookRafRef.current = null;
+      const rect = getCachedRect();
+      if (!rect || rect.width === 0 || rect.height === 0) return;
+      const x = Math.max(-1, Math.min(1, ((pendingX - rect.left) / rect.width) * 2 - 1));
+      const y = Math.max(-1, Math.min(1, ((pendingY - rect.top) / rect.height) * 2 - 1));
+      lookRef.current = {x, y};
+      if (!overrideLookRef.current) {
+        applyLookVars(x, y);
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      if (lookRafRef.current === null) {
+        lookRafRef.current = requestAnimationFrame(flushLook);
+      }
+    };
+
+    const invalidateRect = () => {
+      rectRef.current = null;
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, {passive: true});
+    window.addEventListener('resize', invalidateRect, {passive: true});
+    window.addEventListener('scroll', invalidateRect, {passive: true, capture: true});
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('resize', invalidateRect);
+      window.removeEventListener('scroll', invalidateRect, true);
+      if (lookRafRef.current !== null) {
+        cancelAnimationFrame(lookRafRef.current);
+        lookRafRef.current = null;
+      }
+    };
+  }, [applyLookVars, getCachedRect]);
+
+  useIsomorphicLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
 
     const update = () => {
+      rectRef.current = null;
       const width = el.clientWidth;
       if (width > 0) {
         setScale(width / DESIGN_WIDTH);
@@ -556,26 +628,6 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const finalLookX = submitHovered
-    ? 0.35
-    : reveal
-    ? 0.65
-    : excited
-    ? 0.65
-    : ready
-    ? look.x
-    : 0;
-
-  const finalLookY = submitHovered
-    ? 0.65
-    : reveal
-    ? 0.15
-    : excited
-    ? -0.1
-    : ready
-    ? look.y
-    : 0;
-
   return (
     <div
       ref={wrapRef}
@@ -587,6 +639,7 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
       }}
     >
       <div
+        ref={stageRef}
         className="absolute top-0 left-0 pointer-events-none"
         style={{
           width: DESIGN_WIDTH,
@@ -596,8 +649,8 @@ export const CuteCharactersStatic: React.FC<CuteCharactersStaticProps> = ({
           overflow: 'visible',
           zIndex: 30,
           ['--dir']: 1,
-          ['--look-x']: finalLookX,
-          ['--look-y']: finalLookY,
+          ['--look-x']: overrideLook ? overrideLook.x : 0,
+          ['--look-y']: overrideLook ? overrideLook.y : 0,
           ['--shy']: effShy,
           ['--excited']: effExcited,
           ['--typing']: typing ? 1 : 0,

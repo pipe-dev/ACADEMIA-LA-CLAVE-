@@ -5,9 +5,6 @@
   flex-direction: column;
   align-items: center;
   padding-bottom: 25px;
-  /* Entrada: brota como un circulo pequeño que se expande con rebote elastico
-     hasta quedar en su pose normal. Optimizada: solo transform/opacity (compositor). */
-  will-change: transform;
   /* animation: amarillo-enter 3.5s cubic-bezier(0.18, 1.2, 0.32, 1) 0.9s both; (reemplazada por caravana unificada) */
 }
 
@@ -56,8 +53,7 @@
   bottom: 18px;
   width: 210px;
   height: 28px;
-  background: radial-gradient(ellipse at center, rgba(60, 50, 10, 0.22) 0%, rgba(60, 50, 10, 0.05) 55%, transparent 75%);
-  filter: blur(7px);
+  background: radial-gradient(ellipse at center, rgba(60, 50, 10, 0.22) 0%, rgba(60, 50, 10, 0.06) 52%, transparent 78%);
   border-radius: 50%;
   z-index: 1;
   transform: translateX(calc(var(--excited, 0) * (1 + var(--typing-progress, 0) * 0.9) * 16px * var(--dir, 1))) scale(calc(1 + var(--excited, 0) * 0.06));
@@ -70,8 +66,7 @@
   bottom: 23px;
   width: 176px;
   height: 14px;
-  background: rgba(45, 35, 8, 0.45);
-  filter: blur(2px);
+  background: radial-gradient(ellipse at center, rgba(45, 35, 8, 0.46) 0%, rgba(45, 35, 8, 0.25) 58%, transparent 100%);
   border-radius: 50%;
   z-index: 2;
   transform: translateX(calc(var(--excited, 0) * (1 + var(--typing-progress, 0) * 0.9) * 16px * var(--dir, 1))) scale(calc(1 + var(--excited, 0) * 0.06));

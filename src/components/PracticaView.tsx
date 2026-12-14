@@ -428,7 +428,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
   ]);
 
   // Arranca la reproducción con el videoId ya elegido (initAudio → detección con backingAnalyser → play único)
-  const startKaraokePlayback = async (videoId: string, loadToken?: number) => {
+  const startKaraokePlayback = async (videoId: string, loadToken?: number, playToken?: string) => {
     try {
       if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
       engine.setActiveVideoId(videoId);
@@ -441,7 +441,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       }
 
       // 1. Inicializar la pista y crear el grafo DSP (autoPlay = false para evitar doble llamada a audio.play)
-      await engine.vocalRemover.initAudio(videoId, engine.vocalLevel, 1.0, false);
+      await engine.vocalRemover.initAudio(videoId, engine.vocalLevel, 1.0, false, playToken);
       if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
       engine.vocalRemover.setMasterVolume(engine.volume);
 
@@ -506,7 +506,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
     }
     setIsLoadingTrack(true);
     setLoadingStatusMsg('Preparando pista y reproductor...');
-    await startKaraokePlayback(video.id, loadToken);
+    await startKaraokePlayback(video.id, loadToken, video.playToken);
   };
 
   // Selección de canción y resolución
@@ -592,13 +592,22 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
     trackAbortRef.current?.abort();
     trackAbortRef.current = controller;
     try {
-      const [lyricsRes, searchRes] = await Promise.all([
+      const [lyricsRes, searchRes, cachedPlayToken] = await Promise.all([
         fetchLyrics(songTitle, songArtist).catch(() => null),
         resolvedVideoId
           ? Promise.resolve(null)
           : fetch(`/api/yt-search?q=${encodeURIComponent(queryKey)}`, { signal: controller.signal })
               .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
+              .catch(() => null),
+        resolvedVideoId
+          ? fetch(`/api/yt-audio?videoId=${encodeURIComponent(resolvedVideoId)}&mode=token`, {
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => (d?.token ? String(d.token) : undefined))
+              .catch(() => undefined)
+          : Promise.resolve(undefined),
       ]);
 
       if (trackLoadTokenRef.current !== loadToken || loadingTrackIdRef.current !== track.id) {
@@ -615,7 +624,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
 
       // Versión ya elegida y cacheada: reproducción directa
       if (resolvedVideoId) {
-        await startKaraokePlayback(resolvedVideoId, loadToken);
+        await startKaraokePlayback(resolvedVideoId, loadToken, cachedPlayToken);
         return;
       }
 
@@ -634,7 +643,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
           if (typeof window !== 'undefined') {
             localStorage.setItem(cacheKey, String(onlyOne.id));
           }
-          await startKaraokePlayback(String(onlyOne.id), loadToken);
+          await startKaraokePlayback(String(onlyOne.id), loadToken, onlyOne.playToken);
           return;
         }
       }

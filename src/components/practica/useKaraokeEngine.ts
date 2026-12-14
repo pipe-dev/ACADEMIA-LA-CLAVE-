@@ -350,8 +350,8 @@ export function useKaraokeEngine({
   }, [useYtFallback, vocalRemover.isReady, vocalRemover.isPlaying]);
 
   useEffect(() => {
-    if (!useYtFallback && vocalRemover.duration > 0) {
-      setDuration(vocalRemover.duration);
+    if (!useYtFallback) {
+      setDuration(vocalRemover.duration > 0 ? vocalRemover.duration : 0);
     }
   }, [useYtFallback, vocalRemover.duration]);
 
@@ -703,6 +703,8 @@ export function useKaraokeEngine({
     setIsFinished(false);
     setAutoplayBlocked(false);
     setUseYtFallback(false);
+    setDuration(0);
+    setCurrentTime(0);
     failedVideosRef.current.clear();
   }, [clearAudio, scoring, stopPitchDetection, vocalRemover]);
 

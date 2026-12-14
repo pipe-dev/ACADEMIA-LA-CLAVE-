@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { execFile } from 'child_process';
 import { getAuthUser } from '@/lib/authSession';
 import { getD1EnvVar, isProductionRuntime } from '@/lib/d1Binding';
-import { checkRateLimitDistributed } from '@/lib/securityService';
+import { checkRateLimit, checkRateLimitDistributed } from '@/lib/securityService';
+import { signYtAudioToken, verifyYtAudioToken } from '@/lib/ytAudioToken';
 
 function isSafePublicHttpsUrl(rawUrl: string): boolean {
   try {
@@ -47,7 +48,7 @@ function isSafePublicHttpsUrl(rawUrl: string): boolean {
 async function fetchAudioWithSafeRedirects(
   startUrl: string,
   headers: Record<string, string>,
-  maxRedirects = 3
+  maxRedirects = 5
 ): Promise<Response | null> {
   let currentUrl = startUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -84,6 +85,7 @@ function isAllowedAudioMime(rawContentType: string | null): boolean {
 interface CachedAudio {
   url: string;
   userAgent: string;
+  clientName?: string;
   expire: number;
 }
 const MAX_AUDIO_CACHE_SIZE = 150;
@@ -104,7 +106,17 @@ function setCachedAudio(videoId: string, entry: CachedAudio): void {
   audioUrlCache.set(videoId, entry);
 }
 
-const INNERTUBE_CLIENTS = [
+const INNERTUBE_CLIENTS: Array<{
+  clientName: string;
+  clientVersion: string;
+  deviceMake?: string;
+  deviceModel?: string;
+  userAgent: string;
+  osName?: string;
+  osVersion?: string;
+  androidSdkVersion?: number;
+  clientNumber: string;
+}> = [
   {
     clientName: 'VISIONOS',
     clientVersion: '1.02',
@@ -116,14 +128,23 @@ const INNERTUBE_CLIENTS = [
     clientNumber: '101'
   },
   {
-    clientName: 'MWEB',
-    clientVersion: '2.20240410.01.00',
+    clientName: 'IOS',
+    clientVersion: '20.10.4',
     deviceMake: 'Apple',
-    deviceModel: 'iPhone',
-    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1',
-    osName: 'iOS',
-    osVersion: '17.4.1',
-    clientNumber: '2'
+    deviceModel: 'iPhone16,2',
+    userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    osName: 'iPhone',
+    osVersion: '18.3.2.22D82',
+    clientNumber: '5'
+  },
+  {
+    clientName: 'ANDROID',
+    clientVersion: '20.10.38',
+    userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+    osName: 'Android',
+    osVersion: '14',
+    androidSdkVersion: 34,
+    clientNumber: '3'
   },
   {
     clientName: 'ANDROID_VR',
@@ -141,27 +162,39 @@ const INNERTUBE_CLIENTS = [
  * Extractor nativo en JavaScript / Web Standards compatible con Cloudflare Workers, Edge y Node.js.
  * Utiliza clientes de YouTube Innertube para obtener URLs directas de audio sin cifrado JS.
  */
-async function extractAudioUrlPureJs(videoId: string): Promise<{ url: string; userAgent: string } | null> {
+async function extractAudioUrlPureJs(
+  videoId: string,
+  skipClients?: Set<string>
+): Promise<{ url: string; userAgent: string; clientName: string } | null> {
   try {
-    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`;
-    const watchRes = await fetch(watchUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-      },
-      signal: AbortSignal.timeout(8000)
-    });
+    let visitorId = '';
+    let sts = 20767;
+    try {
+      const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&bpctr=9999999999&has_verified=1`;
+      const watchRes = await fetch(watchUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+        },
+        signal: AbortSignal.timeout(6000)
+      });
 
-    if (!watchRes.ok) return null;
-    const html = await watchRes.text();
+      if (watchRes.ok) {
+        const html = await watchRes.text();
+        const visitorHeader = watchRes.headers.get('x-goog-visitor-id');
+        const visitorMatch = html.match(/"VISITOR_DATA":\s*"([^"]+)"/) || html.match(/visitorData["']?\s*:\s*["']([^"']+)["']/);
+        visitorId = visitorHeader || (visitorMatch ? visitorMatch[1] : '');
 
-    const visitorHeader = watchRes.headers.get('x-goog-visitor-id');
-    const visitorMatch = html.match(/"VISITOR_DATA":\s*"([^"]+)"/) || html.match(/visitorData["']?\s*:\s*["']([^"']+)["']/);
-    const visitorId = visitorHeader || (visitorMatch ? visitorMatch[1] : '');
-
-    const stsMatch = html.match(/"signatureTimestamp":\s*(\d+)/);
-    const sts = stsMatch ? parseInt(stsMatch[1], 10) : 20767;
+        const stsMatch = html.match(/"signatureTimestamp":\s*(\d+)/);
+        if (stsMatch) {
+          sts = parseInt(stsMatch[1], 10);
+        }
+      }
+    } catch {
+      // Continuar con valores por defecto para clientes moviles aunque /watch falle en edge
+    }
 
     for (const client of INNERTUBE_CLIENTS) {
+      if (skipClients?.has(client.clientName)) continue;
       try {
         const playerPayload = {
           context: {
@@ -173,6 +206,7 @@ async function extractAudioUrlPureJs(videoId: string): Promise<{ url: string; us
               userAgent: client.userAgent,
               ...(client.osName ? { osName: client.osName } : {}),
               ...(client.osVersion ? { osVersion: client.osVersion } : {}),
+              ...(client.androidSdkVersion ? { androidSdkVersion: client.androidSdkVersion } : {}),
               hl: 'en',
               timeZone: 'UTC',
               utcOffsetMinutes: 0
@@ -224,7 +258,8 @@ async function extractAudioUrlPureJs(videoId: string): Promise<{ url: string; us
 
         return {
           url: audioFormats[0].url,
-          userAgent: client.userAgent
+          userAgent: client.userAgent,
+          clientName: client.clientName
         };
       } catch {
         // Probar siguiente cliente
@@ -238,7 +273,11 @@ async function extractAudioUrlPureJs(videoId: string): Promise<{ url: string; us
   }
 }
 
-async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url: string; userAgent: string }> {
+async function getAudioUrl(
+  videoId: string,
+  forceRefresh = false,
+  skipClients?: Set<string>
+): Promise<{ url: string; userAgent: string; clientName?: string }> {
   if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
     throw new Error('Formato de videoId no valido.');
   }
@@ -250,11 +289,12 @@ async function getAudioUrl(videoId: string, forceRefresh = false): Promise<{ url
   }
 
   // 1. Extractor nativo en JavaScript (funciona en Cloudflare Workers y Edge sin requerir Python)
-  const pureJsResult = await extractAudioUrlPureJs(videoId);
+  const pureJsResult = await extractAudioUrlPureJs(videoId, skipClients);
   if (pureJsResult) {
     const entry: CachedAudio = {
       url: pureJsResult.url,
       userAgent: pureJsResult.userAgent,
+      clientName: pureJsResult.clientName,
       expire: Date.now() + 2 * 3600 * 1000
     };
     setCachedAudio(videoId, entry);
@@ -327,18 +367,48 @@ export async function HEAD(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const mode = searchParams.get('mode');
+    const videoId = searchParams.get('videoId');
+    const streamToken = searchParams.get('st');
+
+    if (mode === 'token') {
+      const authUser = await getAuthUser(req);
+      if (!authUser) {
+        return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
+      }
+      const rate = await checkRateLimitDistributed(`yt_audio_tok_${authUser.id}`, 60, 60000);
+      if (!rate.allowed) {
+        return NextResponse.json({ error: 'Demasiadas solicitudes de audio.' }, { status: 429 });
+      }
+      if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        return NextResponse.json(
+          { error: "Parametro videoId invalido o ausente. Se requieren 11 caracteres alfanumericos." },
+          { status: 400 }
+        );
+      }
+      const token = await signYtAudioToken(authUser.id, videoId);
+      return NextResponse.json(
+        { token },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    let authUserId: string | null = null;
     const authUser = await getAuthUser(req);
-    if (!authUser) {
+    if (authUser) {
+      authUserId = authUser.id;
+    } else if (streamToken && videoId) {
+      const verified = await verifyYtAudioToken(streamToken, videoId);
+      if (verified) {
+        authUserId = verified.userId;
+      }
+    }
+
+    if (!authUserId) {
       return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
     }
 
-    const rate = await checkRateLimitDistributed(`yt_audio_${authUser.id}`, 60, 60000);
-    if (!rate.allowed) {
-      return NextResponse.json({ error: 'Demasiadas solicitudes de audio.' }, { status: 429 });
-    }
-
-    const { searchParams } = new URL(req.url);
-    const videoId = searchParams.get('videoId');
     if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
       return NextResponse.json(
         { error: "Parametro videoId invalido o ausente. Se requieren 11 caracteres alfanumericos." },
@@ -346,7 +416,19 @@ export async function GET(req: Request) {
       );
     }
 
-    let audioInfo: { url: string; userAgent: string };
+    const streamRate = checkRateLimit(`yt_audio_stream_${authUserId}`, 180, 60000);
+    if (!streamRate.allowed) {
+      return NextResponse.json({ error: 'Demasiadas solicitudes de audio.' }, { status: 429 });
+    }
+
+    if (!audioUrlCache.has(videoId)) {
+      const extractRate = await checkRateLimitDistributed(`yt_audio_${authUserId}`, 60, 60000);
+      if (!extractRate.allowed) {
+        return NextResponse.json({ error: 'Demasiadas solicitudes de audio.' }, { status: 429 });
+      }
+    }
+
+    let audioInfo: { url: string; userAgent: string; clientName?: string };
     try {
       audioInfo = await getAudioUrl(videoId);
     } catch {
@@ -369,7 +451,8 @@ export async function GET(req: Request) {
     if (!upstreamRes || upstreamRes.status === 403) {
       audioUrlCache.delete(videoId);
       try {
-        const refreshed = await getAudioUrl(videoId, true);
+        const skip = audioInfo.clientName ? new Set([audioInfo.clientName]) : undefined;
+        const refreshed = await getAudioUrl(videoId, true, skip);
         const retryHeaders: Record<string, string> = {
           'User-Agent': refreshed.userAgent || fetchHeaders['User-Agent']
         };

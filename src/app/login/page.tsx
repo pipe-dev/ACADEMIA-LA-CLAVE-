@@ -43,6 +43,8 @@ export default function LoginPage() {
   // Control dinámico para encoger la tarjeta solo al interactuar con campos
   const [isFieldFocused, setIsFieldFocused] = useState(false);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const isPasswordActive =
@@ -117,6 +119,8 @@ export default function LoginPage() {
     return () => {
       document.documentElement.style.overscrollBehavior = originalHtmlOverscroll;
       document.body.style.overscrollBehavior = originalBodyOverscroll;
+      if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
+      if (wrongTimer.current) clearTimeout(wrongTimer.current);
     };
   }, [toast]);
 
@@ -133,17 +137,35 @@ export default function LoginPage() {
     if (field === 'password') setPasswordFocused(true);
   };
 
-  const handleInputBlur = (field: 'email' | 'password') => {
+  const handleInputBlur = (
+    field: 'email' | 'password',
+    e: React.FocusEvent<HTMLInputElement>
+  ) => {
     if (field === 'email') setEmailFocused(false);
     if (field === 'password') setPasswordFocused(false);
+    const nextFocus = e.relatedTarget;
+    if (
+      nextFocus === emailInputRef.current ||
+      nextFocus === passwordInputRef.current
+    ) {
+      return;
+    }
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
     blurTimeoutRef.current = setTimeout(() => {
+      const active = document.activeElement;
+      if (
+        active === emailInputRef.current ||
+        active === passwordInputRef.current
+      ) {
+        return;
+      }
       setIsFieldFocused(false);
-    }, 120);
+    }, 140);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     const cleanUsername = email.trim();
     const cleanKey = password.trim();
 
@@ -293,10 +315,12 @@ export default function LoginPage() {
         >
           <button
             type="button"
+            aria-label="Comenzar e iniciar sesión en AfinApp"
             onClick={(e) => {
               e.stopPropagation();
               handleDismissSplash();
             }}
+            style={{ touchAction: 'manipulation' }}
             className="px-8 py-4 sm:px-10 sm:py-5 rounded-full font-extrabold text-lg sm:text-xl bg-[#6CF8BB] hover:bg-[#5ae6aa] text-[#004D32] shadow-[0_12px_36px_rgba(0,0,0,0.25)] hover:scale-105 active:scale-95 transition-all cursor-pointer tracking-wide"
           >
             Toca aquí
@@ -311,6 +335,7 @@ export default function LoginPage() {
         dynamicDayCycle={true}
         cycleDuration={7.0}
         randomizeDuration={true}
+        paused={splashActive}
       />
 
       {/* Velo atmosférico sutil sin blur de fondo */}
@@ -319,9 +344,9 @@ export default function LoginPage() {
       {/* Contenedor desplazable interno para no disparar scroll-edge blur en el viewport raíz */}
       <div className="relative z-10 w-full h-full overflow-y-auto overflow-x-hidden overscroll-y-contain flex flex-col items-center justify-start sm:justify-center p-2 sm:p-6 lg:p-8">
 
-      {/* Contenedor principal de la tarjeta flotante */}
+      {/* Contenedor principal de la tarjeta flotante (sin backdrop-blur doble para gama baja) */}
       <div
-        className={`w-full max-w-[960px] sm:h-[620px] rounded-[24px] sm:rounded-[36px] bg-white/20 backdrop-blur-md shadow-[0_25px_60px_rgba(15,23,42,0.25)] overflow-hidden grid grid-cols-2 border border-white/50 shrink-0 relative z-10 ${styles.card} ${
+        className={`w-full max-w-[960px] sm:h-[620px] rounded-[24px] sm:rounded-[36px] shadow-[0_25px_60px_rgba(15,23,42,0.25)] overflow-hidden grid grid-cols-2 border border-white/50 shrink-0 relative z-10 ${styles.card} ${
           isFieldFocused ? styles.cardFocused : styles.cardIdle
         }`}
       >
@@ -363,7 +388,7 @@ export default function LoginPage() {
         {/* ================================================== */}
         {/* LADO DERECHO: Formulario de Acceso con Glassmorfismo */}
         {/* ================================================== */}
-        <div className="min-w-0 relative flex flex-col justify-center px-4 py-4 sm:py-14 sm:px-14 bg-white/40 backdrop-blur-2xl backdrop-saturate-[80%] z-20 border-l border-white/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] overflow-y-auto overscroll-contain">
+        <div className="min-w-0 relative flex flex-col justify-center px-4 py-4 sm:py-14 sm:px-14 bg-white/[0.52] backdrop-blur-xl sm:backdrop-blur-2xl backdrop-saturate-[85%] z-20 border-l border-white/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] overflow-y-auto overscroll-contain">
           <div
             className={`max-w-[340px] sm:max-w-[360px] mx-auto w-full ${
               isFieldFocused ? 'space-y-2.5 sm:space-y-5' : 'space-y-4 sm:space-y-5'
@@ -382,6 +407,8 @@ export default function LoginPage() {
             {/* Banner Informativo de Bloqueo, Expiración o Credenciales Incorrectas */}
             {accountAlert && (
               <div
+                role="alert"
+                aria-live="polite"
                 style={{
                   backgroundColor: accountAlert.type === 'expired' ? '#fef3c7' : '#ffe4e6',
                   borderColor: accountAlert.type === 'expired' ? '#fde68a' : '#fecdd3',
@@ -438,9 +465,15 @@ export default function LoginPage() {
                 </label>
                 <div className="relative">
                   <input
+                    ref={emailInputRef}
                     id="static-email"
                     name="email"
                     autoComplete="email"
+                    inputMode="email"
+                    enterKeyHint="next"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     type="text"
                     value={email}
                     onChange={(e) => {
@@ -456,8 +489,14 @@ export default function LoginPage() {
                         setAccountAlert(null);
                       }
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !password.trim()) {
+                        e.preventDefault();
+                        passwordInputRef.current?.focus();
+                      }
+                    }}
                     onFocus={() => handleInputFocus('email')}
-                    onBlur={() => handleInputBlur('email')}
+                    onBlur={(e) => handleInputBlur('email', e)}
                     disabled={isLoading}
                     placeholder=""
                     style={{ touchAction: 'manipulation' }}
@@ -473,9 +512,14 @@ export default function LoginPage() {
                 </label>
                 <div className="relative flex items-center">
                   <input
+                    ref={passwordInputRef}
                     id="static-password"
                     name="password"
                     autoComplete="current-password"
+                    enterKeyHint="go"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => {
@@ -492,7 +536,7 @@ export default function LoginPage() {
                       }
                     }}
                     onFocus={() => handleInputFocus('password')}
-                    onBlur={() => handleInputBlur('password')}
+                    onBlur={(e) => handleInputBlur('password', e)}
                     disabled={isLoading}
                     placeholder=""
                     style={{ touchAction: 'manipulation' }}
@@ -500,13 +544,16 @@ export default function LoginPage() {
                   />
                   <button
                     type="button"
-                    onMouseDown={(e) => e.preventDefault()}
+                    disabled={isLoading}
+                    onPointerDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setEyeInteracted(true);
                       setShowPassword((prev) => !prev);
                     }}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-0 text-slate-600 hover:text-slate-900 transition-colors p-1.5"
+                    aria-pressed={showPassword}
+                    style={{ touchAction: 'manipulation' }}
+                    className="absolute right-0 text-slate-600 hover:text-slate-900 transition-colors p-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {showPassword ? (
                       <EyeOff className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -537,11 +584,13 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={isLoading}
+                aria-busy={isLoading}
                 onMouseEnter={() => setSubmitHovered(true)}
                 onMouseLeave={() => setSubmitHovered(false)}
                 onFocus={() => setSubmitHovered(true)}
                 onBlur={() => setSubmitHovered(false)}
-                className="w-full h-10 sm:h-12 rounded-full font-bold bg-[#111827] hover:bg-black text-white text-xs sm:text-base shadow-sm active:scale-[0.99] transition-all mt-2 sm:mt-3 whitespace-nowrap px-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                style={{ touchAction: 'manipulation' }}
+                className="w-full h-10 sm:h-12 rounded-full font-bold bg-[#111827] hover:bg-black text-white text-xs sm:text-base shadow-sm active:scale-[0.99] transition-all mt-2 sm:mt-3 whitespace-nowrap px-2 disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isLoading ? 'Iniciando sesión...' : 'Iniciar sesión'}
               </button>

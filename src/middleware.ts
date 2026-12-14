@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifyJwt, getJwtSecret, timingSafeEqualAsync } from './lib/jwt';
+import { verifyYtAudioToken } from './lib/ytAudioToken';
 import { executeD1Query, getD1EnvVar, isD1Configured } from './lib/d1Binding';
 
 const PUBLIC_STATIC_ASSET_REGEX = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp3|wav|ogg|m4a|mp4|css|js|mjs|woff2?|ttf|eot|webmanifest)$/i;
@@ -145,6 +146,18 @@ export async function middleware(request: NextRequest) {
       return NextResponse.next();
     }
     if (isProtectedUserApi(pathname) && (!sessionPayload || !sessionPayload.userId)) {
+      if (
+        pathname === '/api/yt-audio' &&
+        request.nextUrl.searchParams.get('mode') !== 'token'
+      ) {
+        const streamAuth = await verifyYtAudioToken(
+          request.nextUrl.searchParams.get('st'),
+          request.nextUrl.searchParams.get('videoId')
+        );
+        if (streamAuth) {
+          return NextResponse.next();
+        }
+      }
       return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
     }
     return NextResponse.next();
