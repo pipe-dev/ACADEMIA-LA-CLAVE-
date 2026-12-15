@@ -441,8 +441,14 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       }
 
       // 1. Inicializar la pista y crear el grafo DSP (autoPlay = false para evitar doble llamada a audio.play)
-      await engine.vocalRemover.initAudio(videoId, engine.vocalLevel, 1.0, false, playToken);
+      const audioLoaded = await engine.vocalRemover.initAudio(videoId, engine.vocalLevel, 1.0, false, playToken);
       if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
+      if (!audioLoaded) {
+        pendingCourtesyRef.current = false;
+        setIsCourtesySongActive(false);
+        engine.setAutoplayBlocked(false);
+        return;
+      }
       engine.vocalRemover.setMasterVolume(engine.volume);
 
       // 2. Iniciar detección de tono ANTES de play con el micrófono activado

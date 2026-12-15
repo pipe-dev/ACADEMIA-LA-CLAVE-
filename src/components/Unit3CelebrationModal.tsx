@@ -45,6 +45,14 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
   const completedBeatsRef = useRef<number>(0);
   const activeSpheresRef = useRef<ActiveSphere[]>([]);
   const isTransitioningRef = useRef<boolean>(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     setRhythmAudioMuted(isMuted);
@@ -89,7 +97,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
         colors: ['#38bdf8', '#818cf8'],
       });
 
-      setTimeout(() => {
+      const starTimer = setTimeout(() => {
         confetti({
           particleCount: 34,
           spread: 90,
@@ -102,6 +110,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
           zIndex: 100,
         });
       }, 320);
+      timersRef.current.push(starTimer);
     } catch {
       // Ignored
     }
@@ -238,7 +247,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
         setGameState('SLOWMO_CUT');
         gameStateRef.current = 'SLOWMO_CUT';
 
-        setTimeout(() => {
+        const trophyTimer = setTimeout(() => {
           setGameState('TROPHY_REVEAL');
           gameStateRef.current = 'TROPHY_REVEAL';
           const canvasWidth = typeof window !== 'undefined' ? window.innerWidth : 430;
@@ -250,6 +259,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
             origin: { x: sphere.x, y: sphere.y },
           });
         }, 650);
+        timersRef.current.push(trophyTimer);
       } else {
         // Regular purple sphere 1, 2, 3 sliced
         playBladeSwoosh(0.85);
@@ -258,7 +268,7 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
 
         // Replenish so 2 spheres continue bouncing until beat 3 is done!
         if (currentBeat < 3) {
-          setTimeout(() => {
+          const nextPulseTimer = setTimeout(() => {
             if (gameStateRef.current !== 'TROPHY_REVEAL' && gameStateRef.current !== 'BUILDUP') {
               setGameState((`PULSE_${currentBeat + 1}`) as RhythmBeatState);
               const canvasWidth = typeof window !== 'undefined' ? window.innerWidth : 430;
@@ -269,19 +279,21 @@ export const Unit3CelebrationModal: React.FC<Unit3CelebrationModalProps> = ({
               setActiveSpheres([...activeSpheresRef.current]);
             }
           }, 350);
+          timersRef.current.push(nextPulseTimer);
         } else if (currentBeat === 3) {
           // Buildup to Golden Sphere
           setGameState('BUILDUP');
           gameStateRef.current = 'BUILDUP';
           playDrumRollBuildup();
 
-          setTimeout(() => {
+          const goldenTimer = setTimeout(() => {
             if (gameStateRef.current !== 'TROPHY_REVEAL') {
               setGameState('GOLDEN_PULSE');
               gameStateRef.current = 'GOLDEN_PULSE';
               launchSpheres(4);
             }
           }, 400);
+          timersRef.current.push(goldenTimer);
         }
       }
     },

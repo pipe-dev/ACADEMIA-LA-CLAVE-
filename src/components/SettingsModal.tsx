@@ -198,6 +198,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onUpdateStats(updatedStats);
       }
       setQueueCount(0);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('laclave_force_cloud_sync'));
+      }
       setSyncing(false);
       audioService.playSoftDing();
     }, 600);

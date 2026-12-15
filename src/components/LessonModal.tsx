@@ -436,11 +436,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       setQuizResolved(true);
                       unlockOrientation();
                       onClose();
-                      if (isExamNode && onOpenUnitCelebration) {
-                        onOpenUnitCelebration();
-                      } else {
-                        onCompleteNode(node.id, node.xpReward);
-                      }
+                      onCompleteNode(node.id, node.xpReward);
                     }}
                     onRetry={() => {
                       audioService.playClickSound();

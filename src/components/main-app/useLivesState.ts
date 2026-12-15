@@ -57,7 +57,7 @@ export function useLivesState({
 
     checkAndRecharge();
 
-    const { remainingMs } = getTimeToNextLife(userStats);
+    const { remainingMs } = getTimeToNextLife(statsRef.current);
     const delay = Math.max(500, remainingMs + 100);
     const timer = setTimeout(checkAndRecharge, delay);
 
@@ -72,7 +72,7 @@ export function useLivesState({
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [userStats, setUserStats, addToast]);
+  }, [userStats.lives, userStats.lastLifeLostAt, setUserStats, addToast]);
 
   const handleLoseLife = (_source: 'academia' | 'tuner' | 'karaoke') => {
     const current = statsRef.current;

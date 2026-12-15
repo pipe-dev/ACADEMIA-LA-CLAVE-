@@ -120,7 +120,10 @@ export const Unit4CreditsModal: React.FC<Unit4CreditsModalProps> = ({ onRestart,
     : { duration: 0.85, ease: 'easeOut' as const };
 
   return (
-    <div className="fixed inset-0 z-[250] pointer-events-auto flex flex-col justify-between overflow-hidden select-none">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[250] pointer-events-auto flex flex-col justify-between overflow-hidden select-none"
+    >
       {/* ZERO dark overlays: the game canvas, bright blue sky & golden cup stay 100% untouched */}
 
       {/* Phase 1: Rolling Credits STRICTLY bounded between bottom and BEFORE the cup */}

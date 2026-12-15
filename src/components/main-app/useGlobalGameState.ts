@@ -253,6 +253,8 @@ export function useGlobalGameState({
   // Streak prompt overlay: appears strictly ONCE per local calendar day if not ignited
   const [streakPromptOpen, setStreakPromptOpen] = useState<boolean>(false);
 
+  const tourListenerRef = useRef<(() => void) | null>(null);
+
   const openStreakPrompt = useCallback(() => {
     const today = getLocalCalendarDate();
     const lastClaimed = typeof window !== 'undefined'
@@ -264,8 +266,10 @@ export function useGlobalGameState({
     }
 
     if (isTourActive() || isTourPendingOrActive('academia')) {
+      if (tourListenerRef.current) return;
       const handleTourEnd = () => {
         window.removeEventListener('laclave_tour_section_completed', handleTourEnd);
+        tourListenerRef.current = null;
         setTimeout(() => {
           const currentClaimed = localStorage.getItem(STREAK_CLAIMED_KEY) || localStorage.getItem(LEGACY_STREAK_KEY);
           if (currentClaimed !== today && !isStreakLitToday() && !isTourActive()) {
@@ -273,6 +277,7 @@ export function useGlobalGameState({
           }
         }, 1000);
       };
+      tourListenerRef.current = handleTourEnd;
       window.addEventListener('laclave_tour_section_completed', handleTourEnd);
       return;
     }
@@ -280,7 +285,14 @@ export function useGlobalGameState({
   }, []);
 
   useEffect(() => {
-    return subscribeStreakEligibleAction(openStreakPrompt);
+    const unsubscribe = subscribeStreakEligibleAction(openStreakPrompt);
+    return () => {
+      unsubscribe();
+      if (tourListenerRef.current) {
+        window.removeEventListener('laclave_tour_section_completed', tourListenerRef.current);
+        tourListenerRef.current = null;
+      }
+    };
   }, [openStreakPrompt]);
 
   const handleStreakIgniteComplete = (newStreak: number) => {

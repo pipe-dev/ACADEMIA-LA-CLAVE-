@@ -170,9 +170,16 @@ export function useCloudProgressSync({
         if (data.success && data.progress && data.progress.progress_data) {
           const parsed = JSON.parse(data.progress.progress_data);
           const cloudStats = parsed.userStats || parsed;
+          const hasPendingLocalSync =
+            !switchedAccount &&
+            typeof window !== 'undefined' &&
+            localStorage.getItem(STORAGE_KEY_PENDING) === 'true';
           const shouldHydrate =
             switchedAccount ||
-            (cloudStats && typeof cloudStats.xp === 'number' && cloudStats.xp >= (userStats.xp || 0));
+            (!hasPendingLocalSync &&
+              cloudStats &&
+              typeof cloudStats.xp === 'number' &&
+              cloudStats.xp >= (userStats.xp || 0));
 
           if (shouldHydrate && cloudStats) {
             if (typeof cloudStats.streakFreezes === 'number') {
@@ -273,7 +280,13 @@ export function useCloudProgressSync({
 
   // 2. Guard 1: Debounced save when userStats change
   useEffect(() => {
-    if (!isOnline || !initialSyncDone.current) return;
+    if (!initialSyncDone.current) return;
+
+    try {
+      localStorage.setItem(STORAGE_KEY_PENDING, 'true');
+    } catch {}
+
+    if (!isOnline) return;
 
     const timeout = setTimeout(() => {
       syncToCloud(false);

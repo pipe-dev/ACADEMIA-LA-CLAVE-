@@ -22,28 +22,51 @@ export default function CertificationPage() {
   const [checkedStorage, setCheckedStorage] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('laclave_units_v8');
-      if (raw) {
-        const units = JSON.parse(raw) as Array<{
-          id?: number;
-          nodes?: Array<{ id?: string; type?: string; title?: string; status?: string }>;
-        }>;
-        const unit4 = Array.isArray(units) ? units.find((u) => u.id === 4) : undefined;
-        const unlocked = Boolean(
-          unit4?.nodes?.some(
-            (n) =>
-              (n.id === 'u4-node33.5' || n.type === 'exam' || Boolean(n.title?.toLowerCase().includes('evaluaci'))) &&
-              n.status === 'completed'
-          )
-        );
-        setCertUnlocked(unlocked);
+    let active = true;
+    const hasCompletedUnit4 = (units: unknown): boolean => {
+      if (!Array.isArray(units)) return false;
+      const unit4 = units.find((u: { id?: number }) => u?.id === 4) as
+        | { nodes?: Array<{ id?: string; type?: string; title?: string; status?: string }> }
+        | undefined;
+      return Boolean(
+        unit4?.nodes?.some(
+          (n) =>
+            (n.id === 'u4-node33.5' || n.type === 'exam' || Boolean(n.title?.toLowerCase().includes('evaluaci'))) &&
+            n.status === 'completed'
+        )
+      );
+    };
+
+    const checkAccess = async () => {
+      try {
+        const raw = localStorage.getItem('laclave_units_v8');
+        if (raw && hasCompletedUnit4(JSON.parse(raw))) {
+          if (active) setCertUnlocked(true);
+          return;
+        }
+        const res = await fetch('/api/user/progress', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && data?.progress?.progress_data) {
+            const parsed = JSON.parse(data.progress.progress_data);
+            if (hasCompletedUnit4(parsed?.units)) {
+              if (active) setCertUnlocked(true);
+              return;
+            }
+          }
+        }
+        if (active) setCertUnlocked(false);
+      } catch {
+        if (active) setCertUnlocked(false);
+      } finally {
+        if (active) setCheckedStorage(true);
       }
-    } catch {
-      setCertUnlocked(false);
-    } finally {
-      setCheckedStorage(true);
-    }
+    };
+
+    checkAccess();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleBack = () => {

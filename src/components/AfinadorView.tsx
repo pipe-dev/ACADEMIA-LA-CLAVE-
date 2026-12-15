@@ -325,12 +325,15 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     }
   }, [userStats.lives, pitchHook.isTuningActive, pitchHook.stopTuningMic]);
 
-  // Cleanly stop tuner mic when navigating into any subview (e.g. tesitura, escalas)
+  // Cleanly stop tuner mic and level timers when navigating into any subview (e.g. tesitura, escalas)
   useEffect(() => {
-    if (activeSubView && pitchHook.isTuningActive) {
-      pitchHook.stopTuningMic();
+    if (activeSubView) {
+      levelsHook.clearLevelTimers();
+      if (pitchHook.isTuningActive) {
+        pitchHook.stopTuningMic();
+      }
     }
-  }, [activeSubView, pitchHook.isTuningActive, pitchHook.stopTuningMic]);
+  }, [activeSubView, pitchHook.isTuningActive, pitchHook.stopTuningMic, levelsHook.clearLevelTimers]);
 
   useEffect(() => {
     return () => {
@@ -411,6 +414,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
           levelsHook.startLevel(levelsHook.selectedDifficulty, levelsHook.currentLevel);
         }}
         onExitLevelToLibre={() => {
+          levelsHook.clearLevelTimers();
           pitchHook.setIsLevelFailed(false);
           setTunerMode('libre');
         }}
@@ -464,7 +468,10 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
               onLoseLife('tuner');
             }
           }}
-          onExit={() => setTunerMode('libre')}
+          onExit={() => {
+            levelsHook.clearLevelTimers();
+            setTunerMode('libre');
+          }}
         />
       ) : (
         <>
@@ -494,6 +501,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
             onPlayReferenceNote={handlePlayReferenceNote}
             onExitLevelToLibre={() => {
               audioService.playClickSound();
+              levelsHook.clearLevelTimers();
               pitchHook.stopTuningMic();
               setTunerMode('libre');
             }}

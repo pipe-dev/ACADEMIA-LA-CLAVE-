@@ -58,12 +58,23 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   const [currentLoop, setCurrentLoop] = useState<number>(1);
   const currentLoopRef = useRef<number>(1);
   const loopTriggerLockRef = useRef<boolean>(false);
+  const hasFinishedVideoRef = useRef<boolean>(false);
   const lastProgressTimeRef = useRef<number>(0);
+  const actionTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const scheduleActionTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      actionTimersRef.current = actionTimersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    actionTimersRef.current.push(id);
+  }, []);
 
   const handleLoopOrComplete = useCallback((isManual: boolean = false) => {
+    if (hasFinishedVideoRef.current) return;
     if (loopTriggerLockRef.current && !isManual) return;
     loopTriggerLockRef.current = true;
-    setTimeout(() => {
+    scheduleActionTimer(() => {
       loopTriggerLockRef.current = false;
     }, 2200);
 
@@ -80,7 +91,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
 
       if (targetLoopCount > 1) {
         setLoopToastMsg(`BUCLE ${completedNum} DE ${targetLoopCount} COMPLETADO`);
-        setTimeout(() => setLoopToastMsg(null), 2400);
+        scheduleActionTimer(() => setLoopToastMsg(null), 2400);
       }
 
       if (playerRef.current) {
@@ -90,6 +101,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         } catch {}
       }
     } else {
+      hasFinishedVideoRef.current = true;
       setIsPlaying(false);
       audioService.playLessonCompleteSound();
       audioService.vibrate([40, 60, 40, 100]);
@@ -99,7 +111,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       }
 
       for (let i = 0; i < 5; i++) {
-        setTimeout(() => {
+        scheduleActionTimer(() => {
           fireVideoConfetti(confettiCanvasRef.current, 70);
           audioService.playXpGainSound();
         }, i * 280);
@@ -107,13 +119,13 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
 
       if (node.id === 'u1-node7' || node.title?.includes('Fisiología Vocal')) {
         userRequestedPlayRef.current = false;
-        setTimeout(() => {
+        scheduleActionTimer(() => {
           unlockOrientation();
           onTransitionToVocalDiagnostic();
         }, 1200);
       } else if (node.id === 'u1-node1' || node.title?.includes('Introducción al Canto')) {
         userRequestedPlayRef.current = false;
-        setTimeout(() => {
+        scheduleActionTimer(() => {
           unlockOrientation();
           if (!quizResolved) {
             onTransitionToQuiz();
@@ -123,14 +135,14 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         }, 1200);
       } else {
         userRequestedPlayRef.current = false;
-        setTimeout(() => {
+        scheduleActionTimer(() => {
           unlockOrientation();
           onCompleteNode(node.id, node.xpReward);
           onClose();
         }, 2400);
       }
     }
-  }, [targetLoopCount, node.id, node.title, node.xpReward, onCompleteNode, onTransitionToQuiz, onTransitionToVocalDiagnostic, onClose, quizResolved, userRequestedPlayRef]);
+  }, [targetLoopCount, node.id, node.title, node.xpReward, onCompleteNode, onTransitionToQuiz, onTransitionToVocalDiagnostic, onClose, quizResolved, userRequestedPlayRef, scheduleActionTimer]);
 
   const startFastForward = useCallback(() => {
     isHolding2xRef.current = true;
@@ -546,6 +558,8 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      actionTimersRef.current.forEach(clearTimeout);
+      actionTimersRef.current = [];
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       userRequestedPlayRef.current = false;
       if (playerRef.current) {

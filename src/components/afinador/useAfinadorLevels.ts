@@ -211,12 +211,12 @@ export function useAfinadorLevels({
       challengeIndexRef.current = 0;
       resetTugOfWar(50);
       setIsLevelFailed(false);
-      setGracePeriod(2800);
 
       const diffArray = difficultyLevels[diff as ChallengeDifficulty];
       const isRhythm = diff !== 'Calentamiento' && diffArray && diffArray[lvl - 1] === 0;
 
       if (isRhythm) {
+        clearLevelTimers();
         audioService.stopMicrophone();
         onTuningStop();
         return;
@@ -261,6 +261,7 @@ export function useAfinadorLevels({
         diff === 'Difícil' && lvl % 3 === 0 && notes.length > 0
           ? notes.length * 1400 + 600
           : 2400;
+      setGracePeriod(playbackPauseMs + 400);
       audioService.pauseMicrophoneForPlayback(playbackPauseMs);
 
       if (diff === 'Difícil' && lvl % 3 === 0 && notes.length > 0) {
@@ -327,6 +328,7 @@ export function useAfinadorLevels({
     setShowEasyWinVideo,
     levelProgress,
     startLevel,
+    clearLevelTimers,
     handleNoteCompletedInChallenge,
     handleLevelVictory,
     handleNextLevel
