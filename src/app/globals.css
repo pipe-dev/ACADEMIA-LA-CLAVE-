@@ -565,7 +565,7 @@
   animation: nodePulse 2s infinite;
 }
 
-/* Node path & pulse ring effects from template */
+/* Node path & pulse ring effects */
 .node-path-container {
   perspective: 1000px;
 }

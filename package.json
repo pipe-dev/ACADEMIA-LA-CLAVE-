@@ -1,5 +1,5 @@
 {
-  "name": "nextn",
+  "name": "afinapp",
   "version": "1.0.78",
   "private": true,
   "scripts": {
@@ -35,8 +35,7 @@
     "react-youtube": "^10.1.0",
     "recharts": "^3.10.1",
     "tailwind-merge": "^3.0.1",
-    "tailwindcss-animate": "^1.0.7",
-    "unmute-ios-audio": "^3.3.0"
+    "tailwindcss-animate": "^1.0.7"
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.20.13",
