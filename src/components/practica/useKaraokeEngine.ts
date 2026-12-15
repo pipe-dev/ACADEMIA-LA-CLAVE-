@@ -120,7 +120,7 @@ export function useKaraokeEngine({
   const hasCompletedRef = useRef<boolean>(false);
   // Boost de la grabación cantada (+5 dB ≈ x1.78) vía grafo Web Audio:
   // se conecta UNA sola vez al elemento <audio> cuando suena la voz
-  const recordingBoostRef = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
+  const recordingBoostRef = useRef<{ ctx: AudioContext; gain: GainNode; el: HTMLAudioElement } | null>(null);
 
   // ─── Control de Nivel de Voz en Tiempo Real ───
   const handleSetVocalLevel = useCallback((val: number) => {
@@ -151,13 +151,19 @@ export function useKaraokeEngine({
   // canciones reutilizan el mismo elemento → misma conexión).
   const ensureRecordingBoost = useCallback(() => {
     const el = audioPlaybackRef.current;
-    if (recordingBoostRef.current) {
+    if (!el) return;
+    if (recordingBoostRef.current && recordingBoostRef.current.el === el) {
       if (recordingBoostRef.current.ctx.state === 'suspended') {
         recordingBoostRef.current.ctx.resume().catch(() => {});
       }
       return;
     }
-    if (!el) return;
+    if (recordingBoostRef.current) {
+      try {
+        recordingBoostRef.current.gain.disconnect();
+      } catch {}
+      recordingBoostRef.current = null;
+    }
     try {
       // Fase 3: Reutilizar el AudioContext singleton unificado a 48000 Hz
       const ctx = audioService.getSharedContext();
@@ -179,7 +185,7 @@ export function useKaraokeEngine({
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
-      recordingBoostRef.current = { ctx, gain };
+      recordingBoostRef.current = { ctx, gain, el };
     } catch (err) {
       console.warn('No se pudo aplicar el boost a la grabación:', err);
       recordingBoostRef.current = null;
@@ -455,6 +461,12 @@ export function useKaraokeEngine({
       } catch {}
     }
 
+    if (recordingBoostRef.current) {
+      try {
+        recordingBoostRef.current.gain.disconnect();
+      } catch {}
+      recordingBoostRef.current = null;
+    }
     if (audioPlaybackRef.current) {
       try {
         audioPlaybackRef.current.pause?.();
@@ -622,6 +634,12 @@ export function useKaraokeEngine({
 
     setIsPlaying(true);
     requestWakeLock();
+    if (recordingBoostRef.current) {
+      try {
+        recordingBoostRef.current.gain.disconnect();
+      } catch {}
+      recordingBoostRef.current = null;
+    }
     if (audioPlaybackRef.current) {
       ensureRecordingBoost();
       audioPlaybackRef.current.currentTime = 0;
@@ -631,6 +649,12 @@ export function useKaraokeEngine({
 
   const handleReplaySong = useCallback(async () => {
     setIsPlaybackMode(false);
+    if (recordingBoostRef.current) {
+      try {
+        recordingBoostRef.current.gain.disconnect();
+      } catch {}
+      recordingBoostRef.current = null;
+    }
     if (audioPlaybackRef.current) {
       try {
         audioPlaybackRef.current.pause();
@@ -679,6 +703,12 @@ export function useKaraokeEngine({
       try {
         playerRef.current.stopVideo();
       } catch {}
+    }
+    if (recordingBoostRef.current) {
+      try {
+        recordingBoostRef.current.gain.disconnect();
+      } catch {}
+      recordingBoostRef.current = null;
     }
     if (audioPlaybackRef.current) {
       try {

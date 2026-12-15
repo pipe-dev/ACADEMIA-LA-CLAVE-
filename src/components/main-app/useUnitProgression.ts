@@ -134,22 +134,12 @@ export function useUnitProgression({
     if (isLastNodeOfUnit1) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit1Celebration();
-      emitQuestEvent('ACADEMY_LESSON_DONE', 1);
-      return;
-    }
-
-    if (isLastNodeOfUnit2) {
+    } else if (isLastNodeOfUnit2) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit2Celebration();
-      emitQuestEvent('ACADEMY_LESSON_DONE', 1);
-      return;
-    }
-
-    if (isLastNodeOfUnit3) {
+    } else if (isLastNodeOfUnit3) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit3Celebration();
-      emitQuestEvent('ACADEMY_LESSON_DONE', 1);
-      return;
     }
 
     if (targetNode?.status === 'completed') {

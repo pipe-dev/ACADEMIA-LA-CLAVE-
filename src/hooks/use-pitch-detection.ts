@@ -140,6 +140,7 @@ export const usePitchDetection = () => {
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const discardRecordingRef = useRef<boolean>(false);
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const isSharedContextRef = useRef<boolean>(false);
@@ -150,7 +151,13 @@ export const usePitchDetection = () => {
   const lowpassFilterRef = useRef<BiquadFilterNode | null>(null);
   const recordDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const vocalRecordNodesRef = useRef<{ pop?: BiquadFilterNode; comp?: DynamicsCompressorNode; gain?: GainNode } | null>(null);
-  const backingNodesRef = useRef<{ delay?: DelayNode; gain?: GainNode } | null>(null);
+  const backingNodesRef = useRef<{
+    delay?: DelayNode;
+    gain?: GainNode;
+    bridgeSource?: MediaStreamAudioSourceNode;
+    bridgeDest?: MediaStreamAudioDestinationNode;
+    trackOutputGain?: GainNode;
+  } | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animationFrameId = useRef<number | null>(null);
   const isSilent = useRef(true);
@@ -267,6 +274,7 @@ export const usePitchDetection = () => {
           setAudioBlobUrl(null);
         }
         audioChunksRef.current = [];
+        discardRecordingRef.current = false;
 
         try {
           const recordDestination = context.createMediaStreamDestination();
@@ -298,7 +306,7 @@ export const usePitchDetection = () => {
           // Rama de la pista (si hay audífonos conectados):
           // En arquitectura de AudioContext único compartido (v1.0.52+), trackOutputGain pertenece al mismo contexto.
           const headphonesActive = effectiveHeadphones;
-          if (headphonesActive && trackOutputGain && trackOutputGain.context === context) {
+          if (headphonesActive && trackOutputGain) {
             try {
               // DelayNode de 35 ms para compensar la latencia de entrada de iOS/Android
               const latencyDelay = context.createDelay(0.2);
@@ -307,10 +315,27 @@ export const usePitchDetection = () => {
               const backingRecordGain = context.createGain();
               backingRecordGain.gain.setValueAtTime(0.65, context.currentTime);
 
-              trackOutputGain.connect(latencyDelay);
+              if (trackOutputGain.context === context) {
+                trackOutputGain.connect(latencyDelay);
+                backingNodesRef.current = { delay: latencyDelay, gain: backingRecordGain };
+              } else {
+                // Puente entre PlaybackContext y MicAnalysisContext sin acoplar ambos AudioContext
+                const playbackCtx = trackOutputGain.context as AudioContext;
+                const bridgeDest = playbackCtx.createMediaStreamDestination();
+                trackOutputGain.connect(bridgeDest);
+                const bridgeSource = context.createMediaStreamSource(bridgeDest.stream);
+                bridgeSource.connect(latencyDelay);
+                backingNodesRef.current = {
+                  delay: latencyDelay,
+                  gain: backingRecordGain,
+                  bridgeSource,
+                  bridgeDest,
+                  trackOutputGain,
+                };
+              }
+
               latencyDelay.connect(backingRecordGain);
               backingRecordGain.connect(recordDestination);
-              backingNodesRef.current = { delay: latencyDelay, gain: backingRecordGain };
             } catch (backingErr) {
               console.warn('[usePitchDetection] No se pudo mezclar pista en grabación:', backingErr);
             }
@@ -333,6 +358,11 @@ export const usePitchDetection = () => {
           };
 
           mediaRecorder.onstop = () => {
+            if (discardRecordingRef.current) {
+              discardRecordingRef.current = false;
+              audioChunksRef.current = [];
+              return;
+            }
             const blob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType });
             const url = URL.createObjectURL(blob);
             setAudioBlobUrl(url);
@@ -439,6 +469,10 @@ export const usePitchDetection = () => {
     }
     if (backingNodesRef.current) {
       try {
+        if (backingNodesRef.current.trackOutputGain && backingNodesRef.current.bridgeDest) {
+          backingNodesRef.current.trackOutputGain.disconnect(backingNodesRef.current.bridgeDest);
+        }
+        backingNodesRef.current.bridgeSource?.disconnect();
         backingNodesRef.current.delay?.disconnect();
         backingNodesRef.current.gain?.disconnect();
       } catch {}
@@ -475,12 +509,15 @@ export const usePitchDetection = () => {
   }, []);
   
   const clearAudio = useCallback(() => {
-     if (audioBlobUrl) {
-         URL.revokeObjectURL(audioBlobUrl);
-         setAudioBlobUrl(null);
-         audioChunksRef.current = [];
-     }
-  }, [audioBlobUrl]);
+    discardRecordingRef.current = true;
+    audioChunksRef.current = [];
+    setAudioBlobUrl((prev) => {
+      if (prev) {
+        URL.revokeObjectURL(prev);
+      }
+      return null;
+    });
+  }, []);
 
   const updatePitchRef = useRef<(timestamp: number) => void>(() => {});
 

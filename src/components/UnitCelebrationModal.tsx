@@ -26,6 +26,14 @@ export const UnitCelebrationModal: React.FC<UnitCelebrationModalProps> = ({
   const [showUnit2Button, setShowUnit2Button] = useState<boolean>(false);
   const [isWindSweeping, setIsWindSweeping] = useState<boolean>(false);
   const isWindSweepingRef = useRef<boolean>(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     isWindSweepingRef.current = isWindSweeping;
@@ -64,15 +72,17 @@ export const UnitCelebrationModal: React.FC<UnitCelebrationModalProps> = ({
     } else if (nextTap === 6) {
       audioService.playRubberStrainOverloadSound();
 
-      setTimeout(() => {
+      const popTimer = setTimeout(() => {
         audioService.playDryExplosionPopSound(3);
         setIsPopped(true);
         triggerBackgroundConfettiBurst();
 
-        setTimeout(() => {
+        const btnTimer = setTimeout(() => {
           setShowUnit2Button(true);
         }, 450);
+        timersRef.current.push(btnTimer);
       }, 420);
+      timersRef.current.push(popTimer);
     }
   };
 
@@ -82,9 +92,10 @@ export const UnitCelebrationModal: React.FC<UnitCelebrationModalProps> = ({
     setIsWindSweeping(true);
     audioService.playWindWhooshSound();
 
-    setTimeout(() => {
+    const contTimer = setTimeout(() => {
       onContinueToUnit2();
     }, 750);
+    timersRef.current.push(contTimer);
   };
 
   if (!isOpen) return null;

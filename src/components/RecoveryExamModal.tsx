@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { UserStats } from '../types';
 import { audioService } from '../utils/audioService';
-import { generateUserNotePool, getChromaticNoteByMidi, getStoredVoiceGender, NoteInfo } from '../utils/voicePlaybackService';
+import { generateUserNotePool, getChromaticNoteByMidi, getStoredVoiceGender, NoteInfo, VOCAL_AUDIO_LIMITS } from '../utils/voicePlaybackService';
 import {
   ChallengeDifficulty,
   rhythmPatterns,
@@ -63,21 +63,44 @@ interface RhythmChallenge {
   pattern: { time: number; instrument: 'clap' | 'kick' }[];
 }
 
-function buildMelodyNotes(melodyItems: readonly { midi: number }[], pool: NoteInfo[]): NoteInfo[] {
-  const baseMidi = pool[Math.floor(pool.length / 2)]?.midi || 60;
-  return melodyItems.map((item) => getChromaticNoteByMidi(baseMidi + (item.midi - 60)));
+function buildMelodyNotes(
+  melodyItems: readonly { midi: number }[],
+  pool: NoteInfo[],
+  gender: 'masculino' | 'femenino'
+): NoteInfo[] {
+  const minOffset = Math.min(...melodyItems.map((item) => item.midi - 60));
+  const maxOffset = Math.max(...melodyItems.map((item) => item.midi - 60));
+  const limits = VOCAL_AUDIO_LIMITS[gender] || VOCAL_AUDIO_LIMITS.masculino;
+  const poolMin = pool[0]?.midi ?? limits.minMidi;
+  const poolMax = pool[pool.length - 1]?.midi ?? limits.maxMidi;
+  const midPoolMidi =
+    pool[Math.floor(pool.length / 2)]?.midi ||
+    Math.floor((limits.minMidi + limits.maxMidi) / 2);
+
+  let safeBase = midPoolMidi;
+  if (poolMax - maxOffset >= poolMin - minOffset) {
+    safeBase = Math.max(poolMin - minOffset, Math.min(poolMax - maxOffset, midPoolMidi));
+  } else {
+    safeBase = Math.max(limits.minMidi - minOffset, Math.min(limits.maxMidi - maxOffset, midPoolMidi));
+  }
+
+  return melodyItems.map((item) => getChromaticNoteByMidi(safeBase + (item.midi - 60), gender));
 }
 
 /**
  * Generates specifically level 4, 5, or 6 of Modo Fácil
  */
-function getFacilPitchLevel(lvl: 4 | 5 | 6, pool: NoteInfo[]): PitchChallenge {
+function getFacilPitchLevel(
+  lvl: 4 | 5 | 6,
+  pool: NoteInfo[],
+  gender: 'masculino' | 'femenino'
+): PitchChallenge {
   let notes: NoteInfo[] = [];
   let subtitle = '';
 
   if (lvl === 4) {
     // Modo Fácil • Nivel 4: Melodía Estrellita (Twinkle)
-    notes = buildMelodyNotes(melodies.twinkle, pool);
+    notes = buildMelodyNotes(melodies.twinkle, pool, gender);
     subtitle = 'Melodía: Estrellita';
   } else if (lvl === 5) {
     // Modo Fácil • Nivel 5: Reto de 5 notas en escala
@@ -85,7 +108,7 @@ function getFacilPitchLevel(lvl: 4 | 5 | 6, pool: NoteInfo[]): PitchChallenge {
     subtitle = 'Escala de 5 Notas';
   } else {
     // Modo Fácil • Nivel 6: Melodía Mary Had a Little Lamb
-    notes = buildMelodyNotes(melodies.maryHadALamb, pool);
+    notes = buildMelodyNotes(melodies.maryHadALamb, pool, gender);
     subtitle = 'Melodía: Mary Had A Lamb';
   }
 
@@ -162,8 +185,8 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
 
   // Content for this exam session: 2 pitch (niveles 4 y 6), 3 questions, 2 rhythm
   const examContent = useMemo(() => {
-    const p1 = getFacilPitchLevel(4, userNotePool);
-    const p2 = getFacilPitchLevel(6, userNotePool);
+    const p1 = getFacilPitchLevel(4, userNotePool, gender);
+    const p2 = getFacilPitchLevel(6, userNotePool, gender);
 
     return {
       pitch1: p1,
@@ -174,7 +197,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
       rhythm1: randomSeedData.rhythm1,
       rhythm2: randomSeedData.rhythm2,
     };
-  }, [randomSeedData, userNotePool]);
+  }, [randomSeedData, userNotePool, gender]);
 
   const currentStep = stepsPlan[currentStepIndex];
 

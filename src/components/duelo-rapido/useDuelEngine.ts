@@ -53,6 +53,16 @@ export function useDuelEngine({
   const [p1Won, setP1Won] = useState<boolean>(false);
 
   const timerRef = useRef<number | null>(null);
+  const p1ScoreRef = useRef<number>(0);
+  const p1InTuneSecondsRef = useRef<number>(0);
+
+  useEffect(() => {
+    p1ScoreRef.current = p1Score;
+  }, [p1Score]);
+
+  useEffect(() => {
+    p1InTuneSecondsRef.current = p1InTuneSeconds;
+  }, [p1InTuneSeconds]);
 
   useEffect(() => {
     if (opponent) {
@@ -261,7 +271,7 @@ export function useDuelEngine({
         } else if (packet.type === 'finish') {
           setP2Score(packet.finalScore);
           setP2InTuneSeconds(packet.stabilitySec);
-          finishDuel(p1Score, packet.finalScore, p1InTuneSeconds, packet.stabilitySec);
+          finishDuel(p1ScoreRef.current, packet.finalScore, p1InTuneSecondsRef.current, packet.stabilitySec);
         }
       };
 
