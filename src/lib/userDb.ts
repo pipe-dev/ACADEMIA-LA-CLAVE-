@@ -200,40 +200,6 @@ export const userDb = {
     return state.users.find((u) => u.email.toLowerCase() === normalized) || null;
   },
 
-  async getUserByName(name: string): Promise<UserRecord | null> {
-    const clean = name.trim().toLowerCase();
-    if (!clean) return null;
-    if (isD1Configured()) {
-      try {
-        const escapedForLike = clean.replace(/[\\%_]/g, '\\$&');
-        const rows = await executeCloudflareQuery(
-          "SELECT * FROM users WHERE LOWER(name) = ? OR LOWER(email) = ? OR LOWER(email) LIKE ? ESCAPE '\\' ORDER BY created_at ASC, id ASC LIMIT 1",
-          [clean, clean, `${escapedForLike}@%`]
-        );
-        return rows[0] || null;
-      } catch (e: any) {
-        console.error('Cloudflare getUserByName error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error en D1 al buscar usuario por nombre: ${e.message || e}`);
-        }
-      }
-    }
-
-    const state = loadLocalState();
-    const sorted = [...state.users].sort((a, b) => {
-      const timeDiff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-      return timeDiff !== 0 ? timeDiff : a.id.localeCompare(b.id);
-    });
-    return (
-      sorted.find(
-        (u) =>
-          u.name.toLowerCase() === clean ||
-          u.email.toLowerCase() === clean ||
-          u.email.toLowerCase().startsWith(`${clean}@`)
-      ) || null
-    );
-  },
-
   async getUserByKey(key: string): Promise<UserRecord | null> {
     const cleanKey = key.trim();
     if (isD1Configured()) {

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { signJwt, getJwtSecret } from '@/lib/jwt';
 import { isProductionRuntime } from '@/lib/d1Binding';
 import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Per-lookup distributed throttle before alias resolution to curb distributed brute-force
+    // Per-lookup distributed throttle before the user lookup to curb distributed brute-force
     const lookupRate = await checkRateLimitDistributed(`login_lookup_${normalizedLookupKey}`, 10, 300000);
     if (!lookupRate.allowed) {
       return NextResponse.json(
@@ -53,13 +53,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Look up user in centralized database (Cloudflare D1)
-    let user = await userDb.getUserByEmail(cleanUsername);
-
-    // If not found by email, check by name
-    if (!user) {
-      user = await userDb.getUserByName(rawUsername.trim());
-    }
+    // 1. Look up user in centralized database (Cloudflare D1). Login is by email only.
+    const user = await userDb.getUserByEmail(cleanUsername);
 
     const inputKeyNormalized = cleanKey.toUpperCase();
 
@@ -118,10 +113,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update last login asynchronously without delaying the response
-    userDb.updateUser(user.id, { last_login_at: new Date().toISOString() }).catch((err) => {
-      console.warn('Could not update last_login_at:', err);
-    });
+    // Update last login after the response without delaying it. `after` registers the write with the
+    // platform waitUntil (Cloudflare ctx.waitUntil via OpenNext), so the Worker doesn't cancel it.
+    const lastLoginUserId = user.id;
+    const lastLoginAt = new Date().toISOString();
+    after(() =>
+      userDb.updateUser(lastLoginUserId, { last_login_at: lastLoginAt }).catch((err) => {
+        console.warn('Could not update last_login_at:', err);
+      })
+    );
 
     const tokenExp = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60; // 30 days
     const tokenPayload = {

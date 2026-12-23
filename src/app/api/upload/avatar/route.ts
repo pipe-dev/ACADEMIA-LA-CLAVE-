@@ -184,7 +184,8 @@ export async function POST(request: NextRequest) {
       displayUrl: imgbbResult.data.display_url,
       thumbUrl: imgbbResult.data.thumb?.url || imgbbResult.data.url,
     });
-  } catch {
+  } catch (err) {
+    console.error('[upload/avatar POST] Error:', err);
     return NextResponse.json(
       { error: 'Error al procesar la imagen de perfil.' },
       { status: 500 }

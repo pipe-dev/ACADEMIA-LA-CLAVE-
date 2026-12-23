@@ -183,9 +183,11 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
+    // expiresAt es una copia de la membresia al momento del login: si la academia renovo despues,
+    // solo D1 tiene la fecha vigente (se verifica abajo). Sin D1 (desarrollo local) se confia en el claim.
     const isTokenExpired =
       sessionPayload.expiresAt && Date.now() >= new Date(sessionPayload.expiresAt).getTime();
-    if (isTokenExpired) {
+    if (isTokenExpired && !isD1Configured()) {
       const response = NextResponse.next();
       response.cookies.delete('afinapp_session');
       return response;
@@ -227,13 +229,18 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  // 6. Evict expired tokens locally first
-  if (sessionPayload.expiresAt && Date.now() >= new Date(sessionPayload.expiresAt).getTime()) {
+  // 6. Claim local de membresia: puede estar desactualizado si la academia renovo despues del login.
+  //    Con D1 la fuente de verdad es la BD (paso 7); sin D1 (desarrollo local) se expulsa aqui.
+  const membershipClaimExpired = Boolean(
+    sessionPayload.expiresAt && Date.now() >= new Date(sessionPayload.expiresAt).getTime()
+  );
+  if (membershipClaimExpired && !isD1Configured()) {
     return clearCookieAndRedirect(request, '/login?reason=expired');
   }
 
-  // 7. Verify live account status/revocation in D1 on page navigations (fail closed on D1 error)
-  if (isD1Configured() && request.method === 'GET') {
+  // 7. Verify live account status/revocation in D1 on page navigations (fail closed on D1 error).
+  //    Tambien cuando el claim local dice expirado, para no expulsar a quien ya renovo.
+  if (isD1Configured() && (request.method === 'GET' || membershipClaimExpired)) {
     try {
       const dbUser = await queryDbUserStatus(sessionPayload.userId);
       if (!dbUser || !isTokenVersionValid(sessionPayload, dbUser)) {
