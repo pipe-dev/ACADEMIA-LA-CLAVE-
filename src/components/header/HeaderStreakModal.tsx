@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Flame, X, CheckCircle2, Trophy, Award, Crown } from 'lucide-react';
 import { audioService } from '../../utils/audioService';
-import { isStreakLitToday } from '../../utils/streakPrompt';
+import { formatDays, isStreakLitToday } from '../../utils/streakPrompt';
 import { formatStreakPractice, hasPracticedForStreak } from '../../utils/practiceTime';
 import { DYNAMIC_STREAK_ACTIONS } from './headerTypes';
 
@@ -70,9 +70,10 @@ export const HeaderStreakModal: React.FC<HeaderStreakModalProps> = ({
             audioService.playCloseSound();
             onClose();
           }}
-          className="absolute top-3 right-3 p-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors z-10"
+          aria-label="Cerrar"
+          className="absolute top-3 right-3 z-10 w-11 h-11 flex items-center justify-center rounded-full bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 text-rose-500 dark:text-rose-400 cursor-pointer active:scale-90 transition-transform"
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5" />
         </button>
 
         <div className="text-center space-y-1.5 pt-1">
@@ -227,7 +228,7 @@ export const HeaderStreakModal: React.FC<HeaderStreakModalProps> = ({
               }`}>
                 <CheckCircle2 className={`w-4 h-4 shrink-0 ${zenMode ? 'text-[#e5b83b]' : 'text-emerald-500'}`} />
                 <p className={`text-[11px] font-medium leading-tight ${zenMode ? 'text-[#f0ebe1]' : 'text-emerald-800 dark:text-emerald-200'}`}>
-                  Racha protegida hoy. Llevas {streak} días de constancia.
+                  Racha protegida hoy. Llevas {formatDays(streak)} de constancia.
                 </p>
               </div>
 

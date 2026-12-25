@@ -1,7 +1,7 @@
 // Advanced PWA Features Helper for La Clave
 // Includes Screen WakeLock, App Badging, Native Haptics, Web Share, & Local Practice Reminders
 import { logger } from './logger';
-import { isStreakLitToday } from './streakPrompt';
+import { formatDays, isStreakLitToday } from './streakPrompt';
 
 let wakeLockSentinel: any = null;
 
@@ -159,30 +159,30 @@ export async function shareUserAchievement(title: string, text: string, url?: st
  * Requests permission and sends daily practice reminders
  */
 const NOTIF_TEMPLATES: [string, (s: number) => string][] = [
-  ['Salva tu racha en La Clave', (s) => '¡Llevas ' + s + ' días seguidos! Solo 5 minutos de vocalización hoy para mantener tu racha viva.'],
+  ['Salva tu racha en La Clave', (s) => '¡Llevas ' + (s === 1 ? '1 día' : s + ' días seguidos') + '! Solo 5 minutos de vocalización hoy para mantener tu racha viva.'],
   ['La constancia hace al artista', () => 'Los grandes cantantes no nacen, se entrenan. ¡Tu afinador y ejercicios te esperan hoy!'],
   ['Ejercicio vocal del día', () => 'Tu voz es un músculo. ¡No la dejes enfriar hoy! Entra a hacer tu práctica diaria.'],
   ['Desbloquea tu voz', () => 'Tu próximo gran agudo empieza con 5 minutos de práctica. ¡Entra ya a ensayar!'],
   ['Afinación perfecta', () => '¿Listo para afinar como un profesional? Solo te tomará unos minutos de ejercicio.'],
-  ['Tu racha brilla', (s) => '¡Tu racha de ' + s + ' días se ve espectacular! Haz que dure un día más cantando hoy.'],
+  ['Tu racha brilla', (s) => '¡Tu racha de ' + formatDays(s) + ' se ve espectacular! Haz que dure un día más cantando hoy.'],
   ['Hora de calentar', () => 'Tu cuerda vocal favorita pregunta por ti. ¡Es hora de calentar con tus lecciones!'],
   ['Solo 5 minutos', () => 'Solo 5 minutos hoy separan tu voz de su mejor versión. ¡Abre La Clave y practica!'],
   ['El escenario te espera', () => 'El escenario te llama. Ven a calentar con tus ejercicios de respiración y afinación.'],
   ['Mantén el ritmo', () => '¡No rompas la cadena! Calienta ahora y protege tu medalla de constancia.'],
   ['Alerta de vecinos', () => 'Tus vecinos extrañan escucharte hacer "MmMmMm" en Do Mayor. ¡Entra a ensayar!'],
   ['El gallo interno acecha...', () => 'Tu gallo interno se está preparando... ¡Entra a afinar antes de que cante!'],
-  ['La ducha no cuenta', (s) => 'Cantar en la ducha no suma a tu racha de ' + s + ' días... ¡Abre la app y hazlo oficial!'],
+  ['La ducha no cuenta', (s) => 'Cantar en la ducha no suma a tu racha de ' + formatDays(s) + '... ¡Abre la app y hazlo oficial!'],
   ['Micrófono nostálgico', () => 'Tu micrófono virtual está llorando en una esquina. Dale un poco de amor hoy.'],
   ['Alerta de telarañas', () => 'Alerta roja: tus cuerdas vocales están acumulando telarañas. ¡A vocalizar!'],
   ['Mejor que el café', () => 'Olvida el café: un buen ejercicio de respiración te va a despertar mucho mejor.'],
-  ['Fantasma de racha', (s) => 'Tu racha de ' + s + ' días se convertirá en fantasma si no entras hoy...'],
+  ['Fantasma de racha', (s) => 'Tu racha de ' + formatDays(s) + ' se convertirá en fantasma si no entras hoy...'],
   ['¿Modo nocturno?', () => 'Los búhos cantan de noche, pero tú puedes practicar tu solfeo ahora mismo.'],
   ['El profe mira el reloj', () => 'Tu profesor de canto virtual está mirando fijamente el reloj... ¡Hora de la lección!'],
   ['¿Afinador o desafinador?', () => 'Ven a demostrarle al afinador que hoy sí estás afinado en el centro perfecto.'],
   ['Récord de Racha a la vista', (s) => 'Día ' + s + ' alcanzado. ¡Un entrenamiento más y desbloqueas un nuevo récord!'],
   ['Tu registro vocal se expande', () => 'Has mejorado tu afinación este mes. ¡Sigue construyendo tu legado cantando hoy!'],
   ['Desbloquea el nivel Maestro de Afinación', () => 'Tu constancia rinde frutos. Entra a completar la lección que te acerca al siguiente rango.'],
-  ['¡Días de victoria consecutiva!', (s) => '¡Esa cifra de racha de ' + s + ' días es impresionante! Reclama tus puntos antes de medianoche.'],
+  ['¡Días de victoria consecutiva!', (s) => '¡Esa cifra de racha de ' + formatDays(s) + ' es impresionante! Reclama tus puntos antes de medianoche.'],
   ['Insignia de Constancia en juego', () => 'Mantener la racha activa hoy te asegura la medalla de hierro en tu perfil.'],
   ['Gráfica de afinación impecable', () => 'Tu precisión en centésimas de semitono sigue subiendo. ¡Revisa tus estadísticas!'],
   ['Tu tono está ganando brillo', () => 'La memoria muscular de tu diafragma está mejorando cada día. ¡Suma la sesión de hoy!'],
@@ -196,8 +196,9 @@ export const PRACTICE_NOTIFICATION_MESSAGES = NOTIF_TEMPLATES.map(
 );
 
 export function getRandomPracticeNotificationMessage(streakDays: number = 1): { title: string; body: string } {
-  const randomIndex = Math.floor(Math.random() * PRACTICE_NOTIFICATION_MESSAGES.length);
-  return PRACTICE_NOTIFICATION_MESSAGES[randomIndex](streakDays);
+  // Sin racha solo valen los mensajes que no la mencionan
+  const messages = PRACTICE_NOTIFICATION_MESSAGES.filter((_, i) => streakDays > 0 || NOTIF_TEMPLATES[i][1].length === 0);
+  return messages[Math.floor(Math.random() * messages.length)](streakDays);
 }
 
 export interface NotificationSupportStatus {

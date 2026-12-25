@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioService } from '../../utils/audioService';
 import { notifyMicError } from '../../utils/micErrorToast';
+import { subscribeMicActive } from '../../utils/micEvents';
 
 interface UseGlassVoiceTensionProps {
   isOpen: boolean;
@@ -137,6 +138,17 @@ export const useGlassVoiceTension = ({
       consecutiveVoiceFramesRef.current = 0;
     }
   }, [isOpen, isShattered]);
+
+  // Si el teléfono corta el micrófono (llamada, bloqueo), vuelve a ofrecer el botón de activarlo
+  useEffect(
+    () =>
+      subscribeMicActive((active) => {
+        if (active || !isActiveRef.current) return;
+        isActiveRef.current = false;
+        setIsActive(false);
+      }),
+    []
+  );
 
   useEffect(() => {
     return () => {

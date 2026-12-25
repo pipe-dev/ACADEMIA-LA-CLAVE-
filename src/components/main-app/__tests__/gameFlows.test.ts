@@ -393,6 +393,76 @@ async function run() {
   assert.match(at(1), /^Ayer, /);
   assert.doesNotMatch(at(5), /Hoy|Ayer/);
 
+  // 15. Suspender un examen cuesta la vida aunque se cierre o se reintente antes de que termine la animación
+  const { LessonModal } = await import('../../LessonModal');
+  const { QuizQuestionsView } = await import('../../lesson-modal/QuizQuestionsView');
+  const { StarResultsView } = await import('../../lesson-modal/StarResultsView');
+  const examNode = INITIAL_UNITS[3].nodes.find((n) => n.type === 'exam' || n.id === 'u4-node33.5')!;
+  const failExam = (lives: number) => {
+    const state = { lost: 0, closed: false };
+    const view = mount(() =>
+      (LessonModal as any)({
+        node: { ...examNode, youtubeId: undefined, status: 'current' },
+        userStats: { ...INITIAL_USER_STATS, lives },
+        onClose: () => (state.closed = true),
+        onCompleteNode: noop,
+        onLoseLife: () => state.lost++,
+      })
+    );
+    const part = (type: unknown) => find(view.current, (n) => n.type === type);
+    find(view.current, (n) => n.type === 'button' && n.props.children === 'Comenzar Ejercicio').props.onClick();
+    for (let i = 0; i < 5; i++) {
+      const { activeQuestions, onSelectAnswer } = part(QuizQuestionsView).props;
+      onSelectAnswer(i, (activeQuestions[i].correctAnswer + 1) % activeQuestions[i].options.length);
+      part(QuizQuestionsView).props.onNextQuestion();
+    }
+    return { state, part, close: () => find(view.current, (n) => n.props?.['aria-label'] === 'Cerrar').props.onClick() };
+  };
+  const quit = failExam(3);
+  quit.close();
+  assert.deepEqual(quit.state, { lost: 1, closed: true });
+  const retried = failExam(3);
+  retried.part(StarResultsView).props.onRetry();
+  assert.equal(retried.state.lost, 1);
+  assert.ok(retried.part(QuizQuestionsView), 'con vidas vuelve a empezar');
+  const lastLife = failExam(1);
+  lastLife.part(StarResultsView).props.onRetry();
+  assert.ok(lastLife.part(StarResultsView), 'sin vidas no se reintenta');
+  lastLife.part(StarResultsView).props.onLoseLife('academia'); // la animación termina después
+  lastLife.close();
+  assert.equal(lastLife.state.lost, 1, 'se descuenta una sola vez');
+
+  // 16. La copa: se puede salir sin micrófono, y si se corta vuelve el botón de activarlo
+  const { Unit2CelebrationModal } = await import('../../Unit2CelebrationModal');
+  const { useGlassVoiceTension } = await import('../../unit2-celebration/useGlassVoiceTension');
+  let continued = 0;
+  const glass = mount(() => (Unit2CelebrationModal as any)({ isOpen: true, onContinue: () => continued++ }));
+  find(glass.current, (n) => n.props?.['aria-label'] === 'Cerrar').props.onClick();
+  assert.equal(continued, 1);
+  (audioService as any).startMicrophone = async () => (emitMicActive(true), true);
+  const tension = mount(() => useGlassVoiceTension({ isOpen: true, isShattered: false, onShatter: noop }));
+  await tension.current.handleStart();
+  assert.equal(tension.current.isActive, true);
+  emitMicActive(false);
+  assert.equal(tension.current.isActive, false);
+
+  // 17. Búsqueda del karaoke: fuera recopilatorios, no los remixes ni lo que el alumno pidió
+  const { isCompilationTitle } = await import('../../../lib/ytSearchFilter');
+  assert.equal(isCompilationTitle('MIX Baladas - Grandes Éxitos', 'baladas letra'), true);
+  assert.equal(isCompilationTitle('Tusa (Remix) Letra', 'tusa letra'), false);
+  assert.equal(isCompilationTitle('Yellow (Album Version)', 'yellow letra'), false);
+  assert.equal(isCompilationTitle('Viejitas pero bonitas', 'viejitas pero bonitas letra'), false);
+
+  // 18. Textos de racha: "1 día", y sin racha no se menciona
+  const { formatDays } = await import('../../../utils/streakPrompt');
+  const { getRandomPracticeNotificationMessage } = await import('../../../utils/pwaFeatures');
+  assert.equal(formatDays(1), '1 día');
+  assert.equal(formatDays(2), '2 días');
+  for (let i = 0; i < 300; i++) {
+    assert.doesNotMatch(getRandomPracticeNotificationMessage(1).body, /\b1 días/);
+    assert.doesNotMatch(getRandomPracticeNotificationMessage(0).body, /\b0\b/);
+  }
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

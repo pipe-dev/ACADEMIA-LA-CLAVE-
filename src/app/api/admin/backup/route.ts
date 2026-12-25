@@ -7,7 +7,8 @@ import path from 'path';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE_PATH = path.join(DATA_DIR, 'afinapp_db.json');
-const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+// La descarga no tiene tope: con pocos megas, la copia de una academia con fotos no se podría restaurar
+const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 const MAX_COLLECTION_ITEMS = 10000;
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -105,7 +106,7 @@ export async function POST(request: NextRequest) {
     const contentLength = Number(request.headers.get('content-length') || 0);
     if (contentLength > MAX_BACKUP_BYTES) {
       return NextResponse.json(
-        { error: 'El archivo de respaldo excede el limite maximo de 5 MB.' },
+        { error: 'El archivo de respaldo excede el limite maximo de 20 MB.' },
         { status: 413, headers: getCorsHeaders(request) }
       );
     }
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
     const rawBodyText = await request.text();
     if (Buffer.byteLength(rawBodyText, 'utf8') > MAX_BACKUP_BYTES) {
       return NextResponse.json(
-        { error: 'El archivo de respaldo excede el limite maximo de 5 MB.' },
+        { error: 'El archivo de respaldo excede el limite maximo de 20 MB.' },
         { status: 413, headers: getCorsHeaders(request) }
       );
     }

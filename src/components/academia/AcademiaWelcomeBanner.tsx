@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { audioService } from '../../utils/audioService';
+import { formatDays } from '../../utils/streakPrompt';
 
 interface AcademiaWelcomeBannerProps {
   userName: string;
@@ -22,9 +23,11 @@ export const AcademiaWelcomeBanner: React.FC<AcademiaWelcomeBannerProps> = ({
   const subtextMessages = [
     {
       id: 'streak',
-      text: (
+      text: streak < 1 ? (
+        <>Practica 5 minutos hoy para encender tu racha.</>
+      ) : (
         <>
-          Tu racha de <strong className="font-semibold text-slate-800 dark:text-[#d3e4fe]">{streak} días</strong> está inspirando a otros. ¡Sigue así!
+          Tu racha de <strong className="font-semibold text-slate-800 dark:text-[#d3e4fe]">{formatDays(streak)}</strong> está inspirando a otros. ¡Sigue así!
         </>
       )
     },

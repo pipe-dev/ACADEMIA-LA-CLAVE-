@@ -118,3 +118,4 @@ export function subscribeStreakEligibleAction(listener: StreakListener): () => v
     listeners.delete(listener);
   };
 }
+export const formatDays = (days: number): string => `${days} ${days === 1 ? 'día' : 'días'}`;

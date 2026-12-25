@@ -2,15 +2,8 @@ import { NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
 import { checkRateLimitDistributed } from '@/lib/securityService';
 import { signYtAudioToken } from '@/lib/ytAudioToken';
+import { isCompilationTitle, isLiveStream } from '@/lib/ytSearchFilter';
 
-
-
-const badKeywords = [
-  "mix", "compilacion", "compilación", "enganchado", "enganchados", "recopilacion", 
-  "recopilación", "lo mejor de", "grandes exitos", "grandes éxitos", "mejores clasicos",
-  "mejores clásicos", "album", "álbum", "discografia", "discografía", "playlist", 
-  "viejitas", "romanticos", "románticos", "clasicos", "clásicos", "exitos", "éxitos"
-];
 
 function parseDurationSeconds(lengthText: string): number {
   if (!lengthText) return 0;
@@ -66,9 +59,9 @@ async function searchInnertube(query: string) {
 
         const durationSeconds = parseDurationSeconds(lengthText);
         const isLong = durationSeconds > 600; // > 10 mins
-        const isMixTitle = !query.toLowerCase().includes('mix') && badKeywords.some(kw => title.toLowerCase().includes(kw));
+        const isMixTitle = isCompilationTitle(title, query);
 
-        if (id && title && !isLong && !isMixTitle) {
+        if (id && title && !isLong && !isMixTitle && !isLiveStream(vr)) {
           videos.push({ id, title, thumbnail, channel });
         }
       }
@@ -114,9 +107,9 @@ async function searchHtmlScraper(query: string) {
 
         const durationSeconds = parseDurationSeconds(lengthText);
         const isLong = durationSeconds > 600;
-        const isMixTitle = !query.toLowerCase().includes('mix') && badKeywords.some(kw => title.toLowerCase().includes(kw));
+        const isMixTitle = isCompilationTitle(title, query);
 
-        if (id && title && !isLong && !isMixTitle) {
+        if (id && title && !isLong && !isMixTitle && !isLiveStream(vr)) {
           videos.push({ id, title, thumbnail, channel });
         }
       }

@@ -57,7 +57,7 @@ const HeaderComponent: React.FC<HeaderProps> = ({
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <span>img</span>
+                <span>{(userStats.name || 'A').trim().charAt(0).toUpperCase()}</span>
               )}
             </div>
           </div>

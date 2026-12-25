@@ -112,7 +112,8 @@ export const TunerLevelSelectModal: React.FC<TunerLevelSelectModalProps> = ({
               audioService.playClickSound();
               onClose();
             }}
-            className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            aria-label="Cerrar"
+            className="w-11 h-11 flex items-center justify-center rounded-full bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 text-rose-500 dark:text-rose-400 cursor-pointer active:scale-90 transition-transform shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

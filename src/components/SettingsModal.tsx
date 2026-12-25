@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { audioService } from '../utils/audioService';
+import { formatDays } from '../utils/streakPrompt';
 import { X, Sliders, Check } from 'lucide-react';
 import {
   cacheAllContentLocally,
@@ -193,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     triggerHapticFeedback('light');
     await shareUserAchievement(
       'Academia La Clave - Canto y Solfeo',
-      `¡Estoy practicando canto y solfeo con una racha de ${userStats.streak} días en La Clave!`
+      `¡Estoy practicando canto y solfeo${userStats.streak > 0 ? ` con una racha de ${formatDays(userStats.streak)}` : ''} en La Clave!`
     );
   };
 

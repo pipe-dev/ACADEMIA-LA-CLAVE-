@@ -118,6 +118,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     };
   }, []);
 
+  // La vida del examen suspendido se descuenta con la animación; salir o reintentar antes no debe evitarlo
+  const pendingExamLifeRef = useRef<boolean>(false);
+  const chargeExamLife = () => {
+    if (!pendingExamLifeRef.current) return;
+    pendingExamLifeRef.current = false;
+    onLoseLife?.('academia');
+  };
+
   const handleAttemptClose = () => {
     // Una evaluación en curso (o aprobada sin pulsar "Continuar") se perdería al cerrar: confirmar antes
     if (isAnyEvaluationNode && step === 'practice' && !(showQuizResults && quizScore < 2)) {
@@ -125,6 +133,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       setShowExitConfirm(true);
       return;
     }
+    chargeExamLife();
     userRequestedPlayRef.current = false;
     audioService.stopMicrophone(true);
     audioService.playCloseSound();
@@ -187,6 +196,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
         ? score >= 6 ? 4 : score >= 5 ? 3 : score >= 4 ? 2 : 0
         : score;
 
+      pendingExamLifeRef.current = isExamNode && normalizedScore < 2;
       setQuizCorrectCount(score);
       triggerStarRatingResults(normalizedScore);
     }
@@ -451,6 +461,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       onCompleteNode(node.id, node.xpReward);
                     }}
                     onRetry={() => {
+                      const wasLastLife = pendingExamLifeRef.current && (userStats?.lives ?? 1) <= 1;
+                      chargeExamLife();
+                      if (wasLastLife) return;
                       audioService.playClickSound();
                       setExamStage('questions_part1');
                       setQuizQuestionIdx(0);
@@ -460,7 +473,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     }}
                     onOpenRecoveryExam={onOpenRecoveryExam}
                     onOpenStore={onOpenStore}
-                    onLoseLife={onLoseLife}
+                    onLoseLife={chargeExamLife}
                   />
                 ) : (
                   <QuizQuestionsView

@@ -631,7 +631,7 @@ async function runIntegrationSecurityAssertions() {
       new NextRequest('http://localhost:9005/api/admin/backup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-admin-key': adminSecret },
-        body: 'x'.repeat(5 * 1024 * 1024 + 10),
+        body: 'x'.repeat(20 * 1024 * 1024 + 10),
       })
     );
     assert.equal(oversizedBackup.status, 413);

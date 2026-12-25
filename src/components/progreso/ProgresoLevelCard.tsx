@@ -5,6 +5,7 @@ import { ALL_50_SINGING_BADGES } from '../../data/badgesData';
 import { audioService } from '../../utils/audioService';
 import { shareUserAchievement, triggerHapticFeedback } from '../../utils/pwaFeatures';
 import { getLevelProgress, getLifetimeXp } from '../../utils/levelHelper';
+import { formatDays } from '../../utils/streakPrompt';
 import { logger } from '../../utils/logger';
 
 interface ProgresoLevelCardProps {
@@ -22,7 +23,7 @@ export const ProgresoLevelCard: React.FC<ProgresoLevelCardProps> = ({
     const currentBadges = userStats.badges && userStats.badges.length === 50 ? userStats.badges : ALL_50_SINGING_BADGES;
     const unlockedBadgesCount = currentBadges.filter((b) => b.unlocked).length;
     const title = 'Mi Progreso en Academia La Clave';
-    const text = `¡Alcancé el Nivel ${userStats.level} (${userStats.levelTitle}) con ${userStats.streak} días de racha, ${getLifetimeXp(userStats)} XP acumulados y ${unlockedBadgesCount} insignias en La Clave! #LaClaveApp`;
+    const text = `¡Alcancé el Nivel ${userStats.level} (${userStats.levelTitle}) con ${formatDays(userStats.streak)} de racha, ${getLifetimeXp(userStats)} XP acumulados y ${unlockedBadgesCount} insignias en La Clave! #LaClaveApp`;
 
     const success = await shareUserAchievement(title, text);
     if (success) {

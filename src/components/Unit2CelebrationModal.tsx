@@ -2,6 +2,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import { audioService } from '../utils/audioService';
 import {
   playCrystalChime,
@@ -233,6 +234,18 @@ export const Unit2CelebrationModal: React.FC<Unit2CelebrationModalProps> = ({
         ref={canvasRef}
         className="absolute inset-0 w-full h-full pointer-events-none z-30"
       />
+
+      {/* La evaluación ya está aprobada: sin micrófono también se puede seguir a la Unidad 3 */}
+      {!isShattered && (
+        <button
+          type="button"
+          onClick={onContinue}
+          aria-label="Cerrar"
+          className="fixed top-4 right-4 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 border border-rose-200 text-rose-500 shadow-lg cursor-pointer active:scale-90 transition-transform"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      )}
 
       {!isShattered ? (
         <div className="relative z-10 flex flex-col items-center w-full max-w-md px-6">

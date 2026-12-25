@@ -93,8 +93,8 @@ export async function GET(req: Request) {
     console.error('Error fetching catalog bundle, returning fallback:', err);
     const fallback = getFallbackBundle();
     if (cachedBundle && cachedBundle.top100.length > 0) {
-      return NextResponse.json(cachedBundle, { headers: PRIVATE_HEADERS });
+      return NextResponse.json(selectGenrePayload(cachedBundle, genreParam), { headers: PRIVATE_HEADERS });
     }
-    return NextResponse.json(fallback, { headers: PRIVATE_HEADERS });
+    return NextResponse.json(selectGenrePayload(fallback, genreParam), { headers: PRIVATE_HEADERS });
   }
 }
