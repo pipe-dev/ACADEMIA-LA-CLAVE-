@@ -465,6 +465,8 @@ export async function GET(req: Request) {
     }
 
     if (!upstreamRes || !upstreamRes.ok) {
+      // Un enlace que falla no debe quedar 2 h en caché; 416 es un rango inválido, no un enlace roto
+      if (upstreamRes?.status !== 416) audioUrlCache.delete(videoId);
       await upstreamRes?.body?.cancel().catch(() => {});
       return NextResponse.json(
         { error: 'Fuente de audio no disponible.', fallback: true },
@@ -474,6 +476,7 @@ export async function GET(req: Request) {
 
     const ct = upstreamRes.headers.get('content-type');
     if (!isAllowedAudioMime(ct)) {
+      audioUrlCache.delete(videoId);
       await upstreamRes.body?.cancel().catch(() => {});
       return NextResponse.json(
         { error: 'Tipo de contenido multimedia no permitido.', fallback: true },

@@ -107,6 +107,12 @@ export default function LoginPage() {
         title: 'Sesión expirada',
         description: 'Tu sesión ha expirado. Por favor ingresa nuevamente.',
       });
+    } else if (reason === 'error') {
+      setAccountAlert({
+        type: 'error',
+        title: 'No pudimos comprobar tu sesión',
+        message: 'Fue un problema momentáneo de conexión con el servidor. Abre la app de nuevo o ingresa con tu contraseña.',
+      });
     }
 
     const originalHtmlOverscroll = document.documentElement.style.overscrollBehavior;
@@ -196,9 +202,11 @@ export default function LoginPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: cleanUsername, key: cleanKey }),
+      }).catch(() => {
+        throw new Error('No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.');
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         if (data.code === 'ACCOUNT_BLOCKED' || data.reason === 'blocked') {
@@ -235,12 +243,20 @@ export default function LoginPage() {
           return;
         }
 
+        const isServerFailure = response.status >= 500;
+        const message = isServerFailure
+          ? 'El servidor no pudo responder. Tus datos pueden estar bien: inténtalo de nuevo en un momento.'
+          : data.error || 'Clave de acceso o correo incorrectos.';
         setAccountAlert({
           type: 'error',
-          title: 'Credenciales Incorrectas',
-          message: data.error || 'Clave de acceso o correo incorrectos.',
+          title: isServerFailure
+            ? 'Servicio no disponible'
+            : response.status === 429
+              ? 'Demasiados intentos'
+              : 'Credenciales Incorrectas',
+          message,
         });
-        throw new Error(data.error || 'Clave de acceso o correo incorrectos.');
+        throw new Error(message);
       }
 
       setAccountAlert(null);

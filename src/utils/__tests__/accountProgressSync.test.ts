@@ -5,6 +5,7 @@ import {
   registerProgressFlusher,
   flushProgressBeforeLogout,
   isAccountSyncBlocked,
+  resumeAccountSync,
 } from '../accountStorage';
 import { evaluateBadges } from '../badgeHelper';
 import { claimDailyStreakAtomic, getLocalCalendarDate, getYesterdayCalendarDate } from '../streakPrompt';
@@ -178,7 +179,7 @@ async function run() {
   // 6. PS6: el cierre de sesión espera el envío pendiente (con tope) y bloquea sincronizaciones posteriores
   const unregisterHanging = registerProgressFlusher(() => new Promise<void>(() => {}));
   const startedAt = Date.now();
-  await flushProgressBeforeLogout(50);
+  assert.equal(await flushProgressBeforeLogout(50), false, 'Sin confirmación de la nube no se debe borrar lo local');
   assert.ok(Date.now() - startedAt < 2000, 'Un envío colgado no bloquea el cierre de sesión');
   assert.equal(isAccountSyncBlocked(), true, 'Tras vaciar, no se permiten más sincronizaciones');
   unregisterHanging();
@@ -186,10 +187,13 @@ async function run() {
   let flushed = false;
   const unregister = registerProgressFlusher(async () => {
     flushed = true;
+    return true;
   });
-  await flushProgressBeforeLogout(1000);
+  assert.equal(await flushProgressBeforeLogout(1000), true, 'La nube confirmó: ya se puede borrar lo local');
   assert.equal(flushed, true, 'El envío pendiente se ejecuta antes de borrar lo local');
   unregister();
+  resumeAccountSync();
+  assert.equal(isAccountSyncBlocked(), false, 'Si el cierre de sesión falla, la página vuelve a sincronizar');
   console.log('✅ flushProgressBeforeLogout envía lo pendiente y bloquea sincronizaciones');
 
   console.log('🎉 ALL account progress sync tests passed!');

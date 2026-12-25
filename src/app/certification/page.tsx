@@ -20,6 +20,7 @@ import { CautionTapeRibbon } from '@/components/ui/CautionTapeRibbon';
 export default function CertificationPage() {
   const [certUnlocked, setCertUnlocked] = useState(false);
   const [checkedStorage, setCheckedStorage] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -39,8 +40,13 @@ export default function CertificationPage() {
 
     const checkAccess = async () => {
       try {
-        const raw = localStorage.getItem('laclave_units_v8');
-        if (raw && hasCompletedUnit4(JSON.parse(raw))) {
+        let localUnits: unknown = null;
+        try {
+          localUnits = JSON.parse(localStorage.getItem('laclave_units_v8') || 'null');
+        } catch {
+          // Copia local ilegible: decide la nube
+        }
+        if (hasCompletedUnit4(localUnits)) {
           if (active) setCertUnlocked(true);
           return;
         }
@@ -57,10 +63,11 @@ export default function CertificationPage() {
               return;
             }
           }
+        } else if (active) {
+          setCheckFailed(true);
         }
-        if (active) setCertUnlocked(false);
       } catch {
-        if (active) setCertUnlocked(false);
+        if (active) setCheckFailed(true);
       } finally {
         if (active) setCheckedStorage(true);
       }
@@ -76,7 +83,16 @@ export default function CertificationPage() {
     audioService.playClickSound();
   };
 
-  if (checkedStorage && !certUnlocked) {
+  // Mientras se comprueba no se enseña el certificado
+  if (!checkedStorage) {
+    return (
+      <main className="min-h-[100dvh] bg-slate-950 text-slate-400 flex items-center justify-center p-4 text-sm select-none">
+        <p role="status">Comprobando tu acceso...</p>
+      </main>
+    );
+  }
+
+  if (!certUnlocked) {
     return (
       <main className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 md:p-10 relative overflow-hidden select-none">
         <div className="w-full max-w-lg z-10 space-y-6">
@@ -86,12 +102,18 @@ export default function CertificationPage() {
             </div>
             <div className="space-y-2">
               <h1 className="text-2xl font-black font-heading text-white">
-                Certificación Bloqueada
+                {checkFailed ? 'No pudimos comprobar tu acceso' : 'Certificación Bloqueada'}
               </h1>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                Debes completar todo el recorrido de la Academia y aprobar la{' '}
-                <strong className="text-amber-300">Evaluación Final del Módulo 4</strong> para acceder a tu certificación oficial.
-              </p>
+              {checkFailed ? (
+                <p className="text-sm text-slate-400 leading-relaxed">
+                  Revisa tu conexión a internet y vuelve a entrar aquí desde la Academia.
+                </p>
+              ) : (
+                <p className="text-sm text-slate-400 leading-relaxed">
+                  Debes completar todo el recorrido de la Academia y aprobar la{' '}
+                  <strong className="text-amber-300">Evaluación Final del Módulo 4</strong> para acceder a tu certificación oficial.
+                </p>
+              )}
             </div>
             <Link href="/" onClick={handleBack} className="inline-block w-full sm:w-auto">
               <Button className="w-full sm:w-auto px-8 h-12 rounded-2xl font-bold bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer gap-2">

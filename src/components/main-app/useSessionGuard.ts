@@ -54,13 +54,11 @@ export function useSessionGuard() {
     // Anti-tamper check: clock set backward by more than 2 minutes
     const isClockTampered = lastServerTime > 0 && now < (lastServerTime - 120000);
 
-    // Immediate local expiration evaluation
-    if (currentUser?.expiresAt) {
-      const expiry = new Date(currentUser.expiresAt).getTime();
-      if (now >= expiry) {
-        kickOut('expired');
-        return;
-      }
+    // La fecha guardada puede ser anterior a una renovación: si parece vencida decide el servidor,
+    // y solo se expulsa por ella cuando no se le puede consultar
+    const expiry = currentUser?.expiresAt ? new Date(currentUser.expiresAt).getTime() : NaN;
+    const looksExpired = now >= expiry;
+    if (currentUser && Number.isFinite(expiry) && !looksExpired) {
       const daysRemaining = Math.max(0, Math.ceil((expiry - now) / (1000 * 60 * 60 * 24)));
       if (daysRemaining !== currentUser.daysRemaining) {
         setSessionUser((prev) => (prev ? { ...prev, daysRemaining } : null));
@@ -69,7 +67,7 @@ export function useSessionGuard() {
 
     // High-frequency license check: check server if forced, tampered, or > 12s since last check
     const HEARTBEAT_WINDOW_MS = 12 * 1000;
-    const shouldCheckServer = force || isClockTampered || (now - lastCheck > HEARTBEAT_WINDOW_MS);
+    const shouldCheckServer = force || isClockTampered || looksExpired || (now - lastCheck > HEARTBEAT_WINDOW_MS);
 
     if (!shouldCheckServer && currentUser) {
       setIsValidating(false);
@@ -88,6 +86,8 @@ export function useSessionGuard() {
           const data = await res.json().catch(() => ({}));
           const reason = data.reason === 'blocked' ? 'blocked' : (data.reason === 'expired' ? 'expired' : 'ended');
           kickOut(reason);
+        } else if (looksExpired) {
+          kickOut('expired');
         }
         return;
       }
@@ -112,16 +112,9 @@ export function useSessionGuard() {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(data.user));
 
       setSessionUser(data.user);
-    } catch (e) {
+    } catch {
       // Offline fallback: allow student to keep practicing if cached session exists and isn't expired
-      const currentUser = sessionUserRef.current;
-      if (typeof navigator !== 'undefined' && !navigator.onLine && currentUser) {
-        const expiry = new Date(currentUser.expiresAt).getTime();
-        if (Date.now() >= expiry) {
-          kickOut('expired');
-        }
-        return;
-      }
+      if (looksExpired) kickOut('expired');
     } finally {
       setIsValidating(false);
     }

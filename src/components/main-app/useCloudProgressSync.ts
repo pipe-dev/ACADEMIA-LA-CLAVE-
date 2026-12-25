@@ -388,7 +388,14 @@ export function useCloudProgressSync({
   }, [userStats, isOnline, sessionUserId, syncNow]);
 
   // Cierre de sesión: esperar el envío en curso y mandar el estado más reciente antes de borrar lo local
-  useEffect(() => registerProgressFlusher(() => syncNow(false)), [syncNow]);
+  useEffect(
+    () =>
+      registerProgressFlusher(async () => {
+        await syncNow(false);
+        return initialSyncDone.current && localStorage.getItem(STORAGE_KEY_PENDING) === null;
+      }),
+    [syncNow]
+  );
 
   // Envío inmediato al guardar perfil o ajustes
   useEffect(() => {

@@ -285,7 +285,8 @@ export function mergeSyncedLocalProgress(
 }
 
 // ─── Envío del progreso pendiente antes de cerrar sesión ───
-type ProgressFlusher = () => Promise<void>;
+/** Devuelve true solo si la nube confirmó que tiene todo lo de este dispositivo */
+type ProgressFlusher = () => Promise<boolean | void>;
 let progressFlusher: ProgressFlusher | null = null;
 let accountSyncBlocked = false;
 
@@ -296,17 +297,22 @@ export function registerProgressFlusher(flusher: ProgressFlusher): () => void {
   };
 }
 
-/** Envía a la nube lo pendiente (con tope de espera) y bloquea las sincronizaciones posteriores de esta página. */
-export async function flushProgressBeforeLogout(timeoutMs = 4000): Promise<void> {
+/**
+ * Envía a la nube lo pendiente (con tope de espera) y bloquea las sincronizaciones posteriores de esta página.
+ * Devuelve true si la nube confirmó todo; con false no se debe borrar el progreso local.
+ */
+export async function flushProgressBeforeLogout(timeoutMs = 4000): Promise<boolean> {
+  let confirmed = false;
   if (progressFlusher) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
+      const result = await Promise.race([
         progressFlusher(),
         new Promise<void>((resolve) => {
           timer = setTimeout(resolve, timeoutMs);
         }),
       ]);
+      confirmed = result === true;
     } catch {
       // El cierre de sesión continúa aunque la nube no responda
     } finally {
@@ -314,6 +320,12 @@ export async function flushProgressBeforeLogout(timeoutMs = 4000): Promise<void>
     }
   }
   accountSyncBlocked = true;
+  return confirmed;
+}
+
+/** El cierre de sesión no se completó: la página sigue abierta y debe volver a sincronizar. */
+export function resumeAccountSync(): void {
+  accountSyncBlocked = false;
 }
 
 export function isAccountSyncBlocked(): boolean {

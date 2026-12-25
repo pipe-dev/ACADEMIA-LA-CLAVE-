@@ -17,6 +17,12 @@ import {
   isScreenWakeLockActive,
 } from '../utils/pwaFeatures';
 import { logger, LogEntry } from '../utils/logger';
+import {
+  clearAccountProgressStorage,
+  clearSessionClientCache,
+  flushProgressBeforeLogout,
+  resumeAccountSync,
+} from '../utils/accountStorage';
 import { toast } from '../hooks/use-toast';
 import { SettingsModalProps, SavedVocalRangeData } from './settings/settingsTypes';
 import { SettingsProfileForm } from './settings/SettingsProfileForm';
@@ -390,18 +396,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <button
           onClick={async () => {
-            try {
-              const { clearAccountProgressStorage, clearSessionClientCache, flushProgressBeforeLogout } = await import('../utils/accountStorage');
-              // Enviar a la nube el progreso pendiente antes de borrarlo de este dispositivo
-              await flushProgressBeforeLogout();
-              clearSessionClientCache();
-              clearAccountProgressStorage({ clearOwner: true });
-            } catch {}
-            try {
-              await fetch('/api/auth/logout', { method: 'POST' });
-            } finally {
-              window.location.href = '/login';
+            // Enviar a la nube el progreso pendiente antes de borrarlo de este dispositivo
+            const uploaded = await flushProgressBeforeLogout();
+            // Solo el servidor puede cerrar la sesión: sin su respuesta no se borra nada
+            const closed = await fetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(8000) })
+              .then((res) => res.ok)
+              .catch(() => false);
+            if (!closed) {
+              resumeAccountSync();
+              toast({
+                variant: 'destructive',
+                title: 'No se pudo cerrar la sesión',
+                description: 'Revisa tu conexión a internet e inténtalo de nuevo.',
+              });
+              return;
             }
+            clearSessionClientCache();
+            // Lo que no llegó a la nube se conserva para cuando vuelva esta misma cuenta;
+            // si entra otra, el inicio de sesión lo borra
+            if (uploaded) clearAccountProgressStorage({ clearOwner: true });
+            window.location.href = '/login';
           }}
           className="w-full py-3 rounded-2xl border border-red-500/20 text-red-500 font-heading font-bold text-xs cursor-pointer transition-colors"
         >

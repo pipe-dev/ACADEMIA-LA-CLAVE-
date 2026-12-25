@@ -11,7 +11,8 @@ function cleanName(str: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/\s*[-–—|]\s*.*$/, '')
+    // Solo guiones separadores ("Tema - En vivo"): "Jay-Z" o "Anti-Hero" llevan el guion en el nombre
+    .replace(/\s*(?:\s[-–—]|[-–—]\s|\|).*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

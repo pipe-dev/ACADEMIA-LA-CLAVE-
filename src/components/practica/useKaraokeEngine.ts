@@ -448,7 +448,8 @@ export function useKaraokeEngine({
           const bestMatch = pickBestYtMatch(candidates, selectedTrack.artist, selectedTrack.title);
           const alternate = bestMatch || candidates[0];
           if (alternate && alternate.id) {
-            setActiveVideoId(alternate.id);
+            // Si mientras tanto se eligió otra canción, su video no se toca
+            setActiveVideoId((current) => (current === activeVideoId ? alternate.id : current));
           }
         }
       }

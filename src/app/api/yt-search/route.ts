@@ -158,10 +158,15 @@ export async function GET(request: Request) {
 
     // 2. Fallback a raspado HTML si Innertube no devolvió resultados
     if (!videos || videos.length === 0) {
-      videos = await searchHtmlScraper(finalQuery);
+      videos = (await searchHtmlScraper(finalQuery)) ?? videos;
     }
 
-    const sliced = (videos || []).slice(0, 12);
+    // null = YouTube no respondió, distinto de una búsqueda sin resultados
+    if (!videos) {
+      return NextResponse.json({ error: 'La búsqueda de YouTube no está disponible.' }, { status: 502 });
+    }
+
+    const sliced = videos.slice(0, 12);
     const signedVideos = await Promise.all(
       sliced.map(async (v) => ({
         ...v,

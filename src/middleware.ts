@@ -50,9 +50,18 @@ async function isAdminHeaderAuthorized(request: NextRequest): Promise<boolean> {
   return false;
 }
 
-async function queryDbUserStatus(
-  userId: string
-): Promise<{ status?: string; expires_at?: string; token_version?: number } | null> {
+type DbUserStatus = { status?: string; expires_at?: string; token_version?: number };
+
+/** Un fallo puntual de D1 no debe sacar al alumno: se reintenta una vez antes de fallar cerrado */
+async function queryDbUserStatus(userId: string): Promise<DbUserStatus | null> {
+  try {
+    return await readDbUserStatus(userId);
+  } catch {
+    return readDbUserStatus(userId);
+  }
+}
+
+async function readDbUserStatus(userId: string): Promise<DbUserStatus | null> {
   try {
     const rows = await executeD1Query(
       'SELECT status, expires_at, token_version FROM users WHERE id = ? LIMIT 1',
@@ -177,7 +186,8 @@ export async function middleware(request: NextRequest) {
     const reason = request.nextUrl.searchParams.get('reason');
     if (reason || !sessionPayload || !sessionPayload.sub || typeof sessionPayload.userId !== 'string' || !sessionPayload.userId) {
       const response = NextResponse.next();
-      if (sessionCookie) {
+      // Con reason=error la sesion no se pudo comprobar: se conserva para volver a intentarlo
+      if (sessionCookie && (reason !== 'error' || !sessionPayload)) {
         response.cookies.delete('afinapp_session');
       }
       return response;
@@ -211,9 +221,7 @@ export async function middleware(request: NextRequest) {
         }
       } catch (err) {
         console.warn('[middleware] No se pudo verificar sesion en /login:', err);
-        const response = NextResponse.next();
-        response.cookies.delete('afinapp_session');
-        return response;
+        return NextResponse.next();
       }
     }
 
@@ -255,7 +263,7 @@ export async function middleware(request: NextRequest) {
       }
     } catch (err) {
       console.error('[middleware] Error al verificar estado en D1:', err);
-      return clearCookieAndRedirect(request, '/login?reason=error');
+      return NextResponse.redirect(new URL('/login?reason=error', request.url));
     }
   }
 
