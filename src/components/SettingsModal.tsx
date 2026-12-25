@@ -37,11 +37,13 @@ const VOCAL_PRESETS: Record<string, SavedVocalRangeData> = {
   Bajo: { classification: 'Bajo', gender: 'masculino', noteMin: 'Mi2', noteMax: 'Mi4', minHz: 82.41, maxHz: 329.63 },
   Barítono: { classification: 'Barítono', gender: 'masculino', noteMin: 'La2', noteMax: 'Sol4', minHz: 110.0, maxHz: 392.0 },
   Tenor: { classification: 'Tenor', gender: 'masculino', noteMin: 'Do3', noteMax: 'La4', minHz: 130.81, maxHz: 440.0 },
-  Alto: { classification: 'Contralto', gender: 'femenino', noteMin: 'Fa3', noteMax: 'Fa5', minHz: 174.61, maxHz: 698.46 },
   Contralto: { classification: 'Contralto', gender: 'femenino', noteMin: 'Fa3', noteMax: 'Fa5', minHz: 174.61, maxHz: 698.46 },
   Mezzosoprano: { classification: 'Mezzosoprano', gender: 'femenino', noteMin: 'La3', noteMax: 'La5', minHz: 220.0, maxHz: 880.0 },
   Soprano: { classification: 'Soprano', gender: 'femenino', noteMin: 'Do4', noteMax: 'Do6', minHz: 261.63, maxHz: 1046.5 },
 };
+
+// Versiones anteriores guardaban 'Alto'; el resto de la app usa 'Contralto'
+const normalizeVocalRange = (range: string) => (range === 'Alto' ? 'Contralto' : range);
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   userStats,
@@ -74,24 +76,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   });
 
   const [vocalRange, setVocalRange] = useState<string>(() => {
-    if (userStats.vocalRange) return userStats.vocalRange;
+    if (userStats.vocalRange) return normalizeVocalRange(userStats.vocalRange);
     if (userStats.vocalRangeData?.classification) return userStats.vocalRangeData.classification;
     try {
       const classif = localStorage.getItem('laclave_vocal_range_classification');
-      if (classif) return classif;
+      if (classif) return normalizeVocalRange(classif);
       const saved = localStorage.getItem('laclave_vocal_range_saved');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed?.classification) return parsed.classification;
       }
     } catch {}
-    return 'Tenor';
+    // Sin calibrar: no suponer una voz, porque guardar el perfil la fijaría como si fuera la medida
+    return '';
   });
 
   useEffect(() => {
     if (userStats.name) setName(userStats.name);
     if (userStats.avatarUrl) setAvatarUrl(userStats.avatarUrl);
-    if (userStats.vocalRange) setVocalRange(userStats.vocalRange);
+    if (userStats.vocalRange) setVocalRange(normalizeVocalRange(userStats.vocalRange));
     if (userStats.vocalRangeData) setSavedVocalRangeData(userStats.vocalRangeData);
   }, [userStats.name, userStats.avatarUrl, userStats.vocalRange, userStats.vocalRangeData]);
 
@@ -242,9 +245,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     const updatedStats = {
       name: trimmedName,
-      vocalRange,
       avatarUrl: finalAvatar,
-      vocalRangeData: targetRangeData,
+      ...(vocalRange ? { vocalRange, vocalRangeData: targetRangeData } : {}),
     };
 
     onUpdateStats(updatedStats);
@@ -254,16 +256,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       localStorage.setItem('laclave_user_name', trimmedName);
       localStorage.setItem('laclave_user_avatar', finalAvatar);
       localStorage.setItem('laclave_profile_configured', 'true');
-      localStorage.setItem('laclave_voice_gender', determinedGender);
-      localStorage.setItem('laclave_vocal_range_classification', vocalRange);
-      localStorage.setItem('laclave_vocal_range_saved', JSON.stringify(targetRangeData));
+      if (vocalRange) {
+        localStorage.setItem('laclave_voice_gender', determinedGender);
+        localStorage.setItem('laclave_vocal_range_classification', vocalRange);
+        localStorage.setItem('laclave_vocal_range_saved', JSON.stringify(targetRangeData));
+      }
 
       const statsStr = localStorage.getItem('laclave_user_stats_v6');
       const parsed = statsStr ? JSON.parse(statsStr) : {};
       parsed.name = trimmedName;
       parsed.avatarUrl = finalAvatar;
-      parsed.vocalRange = vocalRange;
-      parsed.vocalRangeData = targetRangeData;
+      if (vocalRange) {
+        parsed.vocalRange = vocalRange;
+        parsed.vocalRangeData = targetRangeData;
+      }
       parsed.isConfigured = true;
       localStorage.setItem('laclave_user_stats_v6', JSON.stringify(parsed));
 

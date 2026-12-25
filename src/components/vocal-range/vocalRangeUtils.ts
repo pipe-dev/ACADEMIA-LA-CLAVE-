@@ -17,16 +17,24 @@ export function hzToNoteName(freq: number): { noteName: string; octave: number; 
   };
 }
 
-// Determine Vocal Classification based on lowest and highest pitch in Hz and voice gender
+const hzToMidi = (freq: number): number => Math.round(12 * Math.log2(freq / 440) + 69);
+
+/**
+ * Clasifica la voz comparando el centro del rango con las tres voces del género elegido.
+ * Se decide por NOTAS, no por Hz: la misma nota cantada unos Hz arriba o abajo da siempre la misma voz.
+ * Centros de referencia (MIDI): Bajo 52, Barítono 56, Tenor 60 · Contralto 65, Mezzosoprano 69, Soprano 72.
+ * El corte está a mitad de camino entre voces vecinas; en empate gana la más aguda.
+ */
 export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'female' = 'male'): VoiceClassification {
   const safeMin = Math.min(minHz || 110, maxHz || 440);
   const safeMax = Math.max(minHz || 110, maxHz || 440);
-  const resolvedMinHz = safeMin;
-  const resolvedMaxHz = safeMax;
+  const minMidi = hzToMidi(safeMin);
+  const maxMidi = hzToMidi(safeMax);
+  const center = (minMidi + maxMidi) / 2;
 
   if (gender === 'female') {
-    // Canonical presets: Contralto (174-698 Hz), Mezzosoprano (220-880 Hz), Soprano (261-1046 Hz)
-    if (resolvedMinHz >= 240 || (resolvedMaxHz >= 900 && resolvedMinHz >= 195)) {
+    // Alcanzar La#5 o más sin bajar de Sol3 es propio de soprano aunque el centro quede algo por debajo
+    if (center >= 70.5 || (maxMidi >= 82 && minMidi >= 55)) {
       return {
         classification: 'Soprano',
         description: 'Voz femenina brillante y aguda, con gran capacidad en el registro superior.',
@@ -35,7 +43,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
           'Practica vocalizaciones ligadas sin tensionar el cuello.'
         ]
       };
-    } else if (resolvedMinHz <= 195 && resolvedMaxHz < 800) {
+    } else if (center < 67) {
       return {
         classification: 'Contralto',
         description: 'Voz femenina grave y profunda, de timbre oscuro, cálido y resonante.',
@@ -55,8 +63,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
       };
     }
   } else {
-    // Canonical presets: Bajo (82-330 Hz), Barítono (110-392 Hz), Tenor (130-523 Hz)
-    if ((resolvedMinHz <= 96 && resolvedMaxHz <= 360) || (resolvedMinHz < 90 && resolvedMaxHz < 420)) {
+    if (center < 54) {
       return {
         classification: 'Bajo',
         description: 'Voz masculina muy grave con graves profundos y resonantes en registro inferior.',
@@ -65,7 +72,7 @@ export function classifyVoice(minHz: number, maxHz: number, gender: 'male' | 'fe
           'Cuida la hidratación constante para proteger los pliegues vocales.'
         ]
       };
-    } else if (resolvedMinHz >= 120 || (resolvedMaxHz >= 450 && resolvedMinHz >= 105)) {
+    } else if (center >= 58) {
       return {
         classification: 'Tenor',
         description: 'Voz masculina aguda. Gran flexibilidad en tonos medios-altos y registro agudo.',

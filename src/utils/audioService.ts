@@ -43,7 +43,10 @@ class AudioService {
   private unlockAudioEl: HTMLAudioElement | null = null;
   private isSilentUnlocked: boolean = false;
   public onMicPauseChange?: (isPaused: boolean) => void;
-  public lastMicError: 'denied' | 'unsupported' | 'device_busy' | null = null;
+  public lastMicError: 'denied' | 'unsupported' | 'device_busy' | 'cancelled' | null = null;
+  // Alguien sigue esperando el micrófono: si se detiene con el permiso aún en pantalla, no debe quedar abierto
+  private micWanted: boolean = false;
+  private micActiveEmitted: boolean = false;
   private pendingMicAcquisitionPromise: Promise<MediaStream> | null = null;
   private activeMicStreams: Set<MediaStream> = new Set();
   private currentPlayRequestId: number = 0;
@@ -172,9 +175,10 @@ class AudioService {
           }
         } else if (document.visibilityState === 'visible') {
           handleAppForeground();
-          if (this.wasListeningBeforeSuspend && this.micStream) {
+          // Si el sistema cortó el micrófono (bloqueo, llamada) micStream ya es null: también hay que readquirirlo
+          if (this.wasListeningBeforeSuspend) {
             let hasLiveTracks = false;
-            this.micStream.getAudioTracks().forEach(t => {
+            this.micStream?.getAudioTracks().forEach(t => {
               if (t.readyState === 'live') {
                 try { t.enabled = true; } catch {}
                 hasLiveTracks = true;
@@ -419,7 +423,15 @@ class AudioService {
     }
   }
 
+  private setMicActiveEmitted(active: boolean): void {
+    // Un aviso por cambio real: micEvents cuenta activaciones y repetirlas dejaba el micrófono "activo" para siempre
+    if (this.micActiveEmitted === active) return;
+    this.micActiveEmitted = active;
+    emitMicActive(active);
+  }
+
   public async acquireMicrophoneStream(mode: AudioCaptureMode = 'karaoke'): Promise<MediaStream> {
+    this.micWanted = true;
     // 1. Si ya tenemos un warm stream vivo, reactivarlo y retornarlo inmediatamente (0ms latencia, jamás vuelve a pedir permiso)
     if (this.hasLiveMicrophoneStream() && this.micStream) {
       this.micStream.getAudioTracks().forEach(t => {
@@ -504,6 +516,15 @@ class AudioService {
           }
         }
 
+        // Se detuvo mientras se pedía el permiso: cerrar el micrófono en vez de dejarlo encendido
+        if (!this.micWanted) {
+          stream.getTracks().forEach(t => t.stop());
+          this.syncAudioSessionMode(this.isMicActive());
+          const cancelled = new Error('Microphone request cancelled');
+          cancelled.name = 'AbortError';
+          throw cancelled;
+        }
+
         // Guardar referencia en el singleton para reutilización warm instantánea
         this.micStream = stream;
         this.activeMicStreams.add(stream);
@@ -527,7 +548,7 @@ class AudioService {
               this.micStream = null;
               this.micSourceNode = null;
             }
-            if (!this.isMicActive()) {
+            if (!this.isMicActive() && !this.pendingMicAcquisitionPromise) {
               this.releaseMicrophoneStream();
             }
           });
@@ -551,6 +572,7 @@ class AudioService {
   }
 
   public releaseMicrophoneStream(stream?: MediaStream, forceHardwareStop: boolean = true): void {
+    if (forceHardwareStop) this.micWanted = false;
     if (stream) {
       try {
         stream.getTracks().forEach(track => {
@@ -1687,6 +1709,7 @@ class AudioService {
    * Start microphone input listening for tuner
    */
   public async startMicrophone(onPitchDetected: (pitchHz: number, volume: number) => void): Promise<boolean> {
+    const sessionId = ++this.micSessionId;
     try {
       this.lastMicError = null;
 
@@ -1694,7 +1717,10 @@ class AudioService {
       const stream = await this.acquireMicrophoneStream('tuner');
 
       // 2. Control de sesión y callbacks
-      const sessionId = ++this.micSessionId;
+      if (this.micSessionId !== sessionId) {
+        this.lastMicError = 'cancelled';
+        return false;
+      }
       this.lastPitchCallback = onPitchDetected;
       this.isListening = true;
       this.isPausedForPlayback = false;
@@ -1714,6 +1740,7 @@ class AudioService {
 
       // 4. Guard contra race conditions
       if (this.micSessionId !== sessionId || !this.isListening) {
+        this.lastMicError = 'cancelled';
         return false;
       }
 
@@ -1775,11 +1802,16 @@ class AudioService {
         localStorage.setItem('laclave_mic_permission_granted', 'true');
       } catch {}
 
-      emitMicActive(true);
+      this.setMicActiveEmitted(true);
       this.detectPitchLoop(onPitchDetected);
       return true;
     } catch (err: any) {
+      if (this.micSessionId !== sessionId || err?.name === 'AbortError') {
+        this.lastMicError = 'cancelled';
+        return false;
+      }
       this.isListening = false;
+      this.setMicActiveEmitted(false);
       if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
         this.lastMicError = 'denied';
         this.micStream = null;
@@ -1857,6 +1889,7 @@ class AudioService {
 
   public stopMicrophone(forceHardwareRelease: boolean = true) {
     this.micSessionId++;
+    this.micWanted = false;
     this.isListening = false;
     this.isPausedForPlayback = false;
     this.wasListeningBeforeSuspend = false;
@@ -1920,7 +1953,7 @@ class AudioService {
     }
 
     this.syncAudioSessionMode(false);
-    emitMicActive(false);
+    this.setMicActiveEmitted(false);
   }
 
   public getAnalyser(): AnalyserNode | null {

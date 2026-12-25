@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { VoiceEvaluationResult } from '../types';
 import { audioService } from '../utils/audioService';
+import { notifyMicError } from '../utils/micErrorToast';
 import {
   getComfortableChromaticNotes,
   generateUserNotePool,
@@ -257,7 +258,7 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
     }
 
     if (!ok) {
-      // Reintento silencioso en la siguiente acción
+      notifyMicError();
       return;
     }
 

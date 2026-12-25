@@ -60,6 +60,30 @@ assert.equal(classifyVoice(340, 75, 'male').classification, 'Bajo', 'Inverted ma
 assert.equal(classifyVoice(523, 130, 'male').classification, 'Tenor', 'Inverted male Hz range 523..130 must normalize safely to Tenor');
 assert.equal(classifyVoice(1000, 250, 'female').classification, 'Soprano', 'Inverted female Hz range 1000..250 must normalize safely to Soprano');
 
+// Misma nota = misma voz: recorrer cada nota de punta a punta (±45 cents) no puede cambiar el resultado
+console.log('Testing note stability and coverage...');
+const midiHz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
+const order = { male: ['Bajo', 'Barítono', 'Tenor'], female: ['Contralto', 'Mezzosoprano', 'Soprano'] };
+for (const [gender, from, to] of [['male', 36, 76], ['female', 48, 88]] as const) {
+  const seen = new Set<string>();
+  const level = (lo: number, hi: number) => order[gender].indexOf(classifyVoice(midiHz(lo), midiHz(hi), gender).classification);
+  for (let lo = from; lo < to - 5; lo++) {
+    for (let hi = lo + 5; hi <= to; hi++) {
+      const expected = level(lo, hi);
+      assert.ok(expected >= 0, 'solo puede salir una de las 3 voces del género elegido');
+      seen.add(order[gender][expected]);
+      for (const a of [-0.45, 0.45]) for (const b of [-0.45, 0.45]) {
+        assert.equal(level(lo + a, hi + b), expected, `${gender} ${lo}-${hi}: la misma nota dio otra voz`);
+      }
+      // Cantar más agudo nunca puede dar una voz más grave
+      if (hi < to) assert.ok(level(lo, hi + 1) >= expected);
+      if (lo + 1 < hi) assert.ok(level(lo + 1, hi) >= expected);
+    }
+  }
+  assert.equal(seen.size, 3, 'las 3 voces deben poder salir');
+}
+assert.equal(classifyVoice(95.5, 349, 'male').classification, classifyVoice(98, 349, 'male').classification, 'Sol2-Fa4');
+
 // 4. hzToNoteName verification
 console.log('Testing hzToNoteName...');
 assert.equal(hzToNoteName(130.81).fullName, 'Do3', '130.81 Hz must be Do3');

@@ -83,4 +83,13 @@ assert.equal(entry.minPitch, 98, 'History minPitch must be real 98 Hz');
 assert.equal(entry.maxPitch, 370, 'History maxPitch must be real 370 Hz');
 assert.equal(entry.octaves, 1.9, 'History octaves must be real ~1.9');
 
+// Pasar de voz masculina a femenina no arrastra los graves anteriores
+const switched = recordVocalRangeEvaluation({
+  minHz: 262, maxHz: 1046, noteMin: 'Do4', noteMax: 'Do6', classification: 'Soprano', gender: 'femenino'
+});
+assert.equal(switched.noteMin, 'Do4');
+assert.equal(switched.classification, 'Soprano');
+assert.equal(getEvaluationComparison(110, 392, 'masculino').type, 'first');
+assert.equal(getEvaluationComparison(262, 1046, 'femenino').type, 'protected');
+
 console.log('All vocalRangeHelper tests passed successfully!');

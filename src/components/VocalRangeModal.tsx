@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { Mic, ArrowLeft } from 'lucide-react';
 import { audioService } from '../utils/audioService';
+import { notifyMicError } from '../utils/micErrorToast';
 import { voicePlayback } from '../utils/voicePlaybackService';
 import { calculateRawCentsOff } from '../utils/pitchUtils';
 import { emitStreakEligibleAction } from '../utils/streakPrompt';
@@ -145,6 +146,7 @@ export const VocalRangeModal: React.FC<VocalRangeModalProps> = ({
 
     if (!ok) {
       setIsListening(false);
+      notifyMicError();
       return;
     }
 
@@ -207,11 +209,13 @@ export const VocalRangeModal: React.FC<VocalRangeModalProps> = ({
       const prevSaved = localStorage.getItem('laclave_vocal_range_saved');
       if (prevSaved) {
         const prev = JSON.parse(prevSaved);
-        if (prev.minHz && prev.minHz > 0 && finalMinHz > prev.minHz) {
+        // Un récord medido con el otro tipo de voz no se mezcla con este
+        const sameVoice = !prev.gender || prev.gender === (voiceGender === 'female' ? 'femenino' : 'masculino');
+        if (sameVoice && prev.minHz && prev.minHz > 0 && finalMinHz > prev.minHz) {
           finalMinHz = prev.minHz;
           finalNoteMin = prev.noteMin || hzToNoteName(prev.minHz).fullName;
         }
-        if (prev.maxHz && prev.maxHz > 0 && finalMaxHz < prev.maxHz) {
+        if (sameVoice && prev.maxHz && prev.maxHz > 0 && finalMaxHz < prev.maxHz) {
           finalMaxHz = prev.maxHz;
           finalNoteMax = prev.noteMax || hzToNoteName(prev.maxHz).fullName;
         }
@@ -232,8 +236,8 @@ export const VocalRangeModal: React.FC<VocalRangeModalProps> = ({
   }, [minHzVal, maxHzVal, voiceGender]);
 
   const comparison = React.useMemo(() => {
-    return getEvaluationComparison(minHzVal, maxHzVal);
-  }, [minHzVal, maxHzVal]);
+    return getEvaluationComparison(minHzVal, maxHzVal, voiceGender === 'female' ? 'femenino' : 'masculino');
+  }, [minHzVal, maxHzVal, voiceGender]);
 
   const handleSaveAndClose = () => {
     if (isSavedSuccess) return;

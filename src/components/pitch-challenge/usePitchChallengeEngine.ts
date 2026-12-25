@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { audioService } from '../../utils/audioService';
+import { notifyMicError } from '../../utils/micErrorToast';
 import { calculateCentsOff } from '../../utils/pitchUtils';
 import { NoteInfo } from '../../utils/voicePlaybackService';
 import { checkAndExpandVocalRange } from '../../utils/vocalRangeHelper';
@@ -134,6 +135,9 @@ export function usePitchChallengeEngine({
 
     if (success) {
       setIsTuningActive(true);
+    } else {
+      setTuningStatusMsg('Micrófono inactivo: pulsa Activar');
+      notifyMicError();
     }
   };
 

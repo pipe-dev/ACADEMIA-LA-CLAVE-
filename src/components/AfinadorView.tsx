@@ -350,6 +350,12 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
 
   const rhythmConfig = getRhythmChallengeConfig(levelsHook.activeDifficulty, levelsHook.currentLevel);
 
+  // El desafío entrega la XP segundos después de empezar: sumar sobre la XP actual, no la de entonces
+  const latestXpRef = useRef<number>(userStats.xp || 0);
+  useEffect(() => {
+    latestXpRef.current = userStats.xp || 0;
+  }, [userStats.xp]);
+
   // ─── 7. Early Returns for Sub-Views ───────────────────────────────
   if (activeSubView) {
     return (
@@ -358,7 +364,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         onClose={() => setActiveSubView(null)}
         onGrantXp={(amount) => {
           if (onUpdateStats) {
-            onUpdateStats({ xp: (userStats.xp || 0) + amount });
+            onUpdateStats({ xp: latestXpRef.current + amount });
           }
         }}
         onSaveVocalRange={(rangeData) => {

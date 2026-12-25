@@ -103,6 +103,7 @@ export const useVoiceGate = ({
   }, []);
 
   const isRequestingRef = useRef(false);
+  const isMountedRef = useRef(true);
   const permissionDeniedRef = useRef(false);
 
   const startMic = useCallback(async (isManualRetry = false) => {
@@ -112,6 +113,11 @@ export const useVoiceGate = ({
     isRequestingRef.current = true;
     try {
       const ok = await audioService.startMicrophone(voiceGate);
+      if (!isMountedRef.current) {
+        // Salió del juego con el permiso aún en pantalla
+        if (ok) audioService.stopMicrophone();
+        return;
+      }
       micActiveRef.current = ok;
       setMicActive(ok);
       if (ok) {
@@ -157,9 +163,11 @@ export const useVoiceGate = ({
   }, [startMic, stopMic]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     // Intento inicial automático
     startMic(false);
     return () => {
+      isMountedRef.current = false;
       stopMic();
     };
   }, [startMic, stopMic]);

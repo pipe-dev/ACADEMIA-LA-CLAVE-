@@ -192,7 +192,7 @@ export function useUnitProgression({
       }, 150);
     }
 
-    setUnits((prevUnits) => {
+    const applyCompletion = (prevUnits: Unit[]): Unit[] => {
       const completedUnitIdx = prevUnits.findIndex((u) => u.nodes.some((n) => n.id === nodeId));
       const completedNodeIdx = completedUnitIdx !== -1 
         ? prevUnits[completedUnitIdx].nodes.findIndex((n) => n.id === nodeId)
@@ -215,7 +215,12 @@ export function useUnitProgression({
           return n;
         }),
       }));
-    });
+    };
+    // Las insignias de unidad se evalúan leyendo esta clave: guardarla antes o la insignia llega una lección tarde
+    try {
+      localStorage.setItem('laclave_units_v8', JSON.stringify(applyCompletion(unitsRef.current)));
+    } catch {}
+    setUnits(applyCompletion);
 
     const buildCompletedStats = (
       prev: UserStats,

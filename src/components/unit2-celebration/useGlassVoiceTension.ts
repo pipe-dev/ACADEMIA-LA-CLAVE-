@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioService } from '../../utils/audioService';
+import { notifyMicError } from '../../utils/micErrorToast';
 
 interface UseGlassVoiceTensionProps {
   isOpen: boolean;
@@ -124,6 +125,8 @@ export const useGlassVoiceTension = ({
     if (success) {
       setIsActive(true);
       isActiveRef.current = true;
+    } else {
+      notifyMicError();
     }
   }, []);
 

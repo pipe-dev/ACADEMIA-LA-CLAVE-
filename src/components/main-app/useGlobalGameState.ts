@@ -214,7 +214,9 @@ export function useGlobalGameState({
   // Subscribe to Global Quest Events (Afinador, Academia, Karaoke, Biometría)
   useEffect(() => {
     return subscribeQuestEvent((type, amount) => {
-      const currentQuestsState = dailyQuestsStateRef.current;
+      // Pasada la medianoche el avance cuenta para las misiones de hoy, no para las de ayer
+      const currentQuestsState =
+        dailyQuestsStateRef.current.date === getTodayStr() ? dailyQuestsStateRef.current : loadDailyQuestsState();
       const { updatedQuests, newlyCompleted } = processQuestProgress(currentQuestsState.quests, type, amount);
       const nextState: DailyQuestsState = {
         ...currentQuestsState,
@@ -251,9 +253,11 @@ export function useGlobalGameState({
     };
 
     window.addEventListener('focus', checkDateChange);
+    document.addEventListener('visibilitychange', checkDateChange);
     const interval = setInterval(checkDateChange, 30000);
     return () => {
       window.removeEventListener('focus', checkDateChange);
+      document.removeEventListener('visibilitychange', checkDateChange);
       clearInterval(interval);
     };
   }, []);

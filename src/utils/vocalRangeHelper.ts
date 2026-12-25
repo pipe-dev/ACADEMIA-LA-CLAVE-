@@ -137,11 +137,14 @@ export function recordVocalRangeEvaluation(
         const prevMinHz = prev.minHz || noteNameToHz(prev.noteMin);
         const prevMaxHz = prev.maxHz || noteNameToHz(prev.noteMax);
 
-        if (prevMinHz > 0 && (finalMinHz <= 0 || prevMinHz < finalMinHz)) {
+        // Un récord medido con el otro tipo de voz no se mezcla con este
+        const sameVoice = !range.gender || !prev.gender || range.gender === prev.gender;
+
+        if (sameVoice && prevMinHz > 0 && (finalMinHz <= 0 || prevMinHz < finalMinHz)) {
           finalMinHz = prevMinHz;
           finalNoteMin = prev.noteMin || hzToNoteName(prevMinHz).fullName;
         }
-        if (prevMaxHz > 0 && (finalMaxHz <= 0 || prevMaxHz > finalMaxHz)) {
+        if (sameVoice && prevMaxHz > 0 && (finalMaxHz <= 0 || prevMaxHz > finalMaxHz)) {
           finalMaxHz = prevMaxHz;
           finalNoteMax = prev.noteMax || hzToNoteName(prevMaxHz).fullName;
         }
@@ -432,7 +435,11 @@ export function markVocalRangeCheckCompleted(): void {
  * Compares an evaluation test result with previously saved records.
  * Returns 1 of 5 scenarios: dual, lowest, highest, protected, or first.
  */
-export function getEvaluationComparison(newMinHz: number, newMaxHz: number): EvaluationComparison {
+export function getEvaluationComparison(
+  newMinHz: number,
+  newMaxHz: number,
+  gender?: 'masculino' | 'femenino'
+): EvaluationComparison {
   const minNote = hzToNoteName(newMinHz).fullName;
   const maxNote = hzToNoteName(newMaxHz).fullName;
   const octavesStr = (newMinHz > 0 && newMaxHz > 0 && newMaxHz >= newMinHz) ? (Math.log2(newMaxHz / newMinHz)).toFixed(1) : "0.0";
@@ -457,6 +464,9 @@ export function getEvaluationComparison(newMinHz: number, newMaxHz: number): Eva
     }
 
     const prev: VocalRangeData = JSON.parse(rawSaved);
+    if (gender && prev.gender && prev.gender !== gender) {
+      return createFirstRecord();
+    }
     const prevMinHz = prev.minHz || noteNameToHz(prev.noteMin);
     const prevMaxHz = prev.maxHz || noteNameToHz(prev.noteMax);
 

@@ -268,9 +268,10 @@ export const SettingsProfileForm: React.FC<SettingsProfileFormProps> = ({
           onChange={(e) => onVocalRangeChange(e.target.value)}
           className="w-full bg-[#f8f9ff] dark:bg-[#0b1828] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 dark:text-[#d3e4fe] focus:outline-none focus:ring-2 focus:ring-[#4648d4] shadow-2xs cursor-pointer"
         >
+          {!vocalRange && <option value="">Sin calibrar todavía</option>}
           <option value="Soprano">Soprano (Agudo Femenino)</option>
           <option value="Mezzosoprano">Mezzosoprano (Medio Femenino)</option>
-          <option value="Alto">Contralto / Alto (Grave Femenino)</option>
+          <option value="Contralto">Contralto / Alto (Grave Femenino)</option>
           <option value="Tenor">Tenor (Agudo Masculino)</option>
           <option value="Barítono">Barítono (Medio Masculino)</option>
           <option value="Bajo">Bajo (Grave Masculino)</option>

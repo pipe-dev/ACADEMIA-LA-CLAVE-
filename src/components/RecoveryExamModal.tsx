@@ -186,7 +186,8 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
   });
 
   // Content for this exam session: 2 pitch (niveles 4 y 6), 3 questions, 2 rhythm
-  const examContent = useMemo(() => {
+  // Se fija al abrir: si el rango se expande al cantar, recalcularlo cambiaría las notas a mitad de la melodía
+  const [examContent] = useState(() => {
     const p1 = getFacilPitchLevel(4, userNotePool, gender);
     const p2 = getFacilPitchLevel(6, userNotePool, gender);
 
@@ -199,7 +200,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
       rhythm1: randomSeedData.rhythm1,
       rhythm2: randomSeedData.rhythm2,
     };
-  }, [randomSeedData, userNotePool, gender]);
+  });
 
   const currentStep = stepsPlan[currentStepIndex];
 

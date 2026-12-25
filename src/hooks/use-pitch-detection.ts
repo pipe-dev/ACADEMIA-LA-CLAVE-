@@ -424,6 +424,15 @@ export const usePitchDetection = () => {
                 ? 'Ajustes del teléfono → Aplicaciones → AfinApp → Permisos → Micrófono → Permitir.'
                 : 'Por favor permite el acceso al micrófono en la barra superior o ajustes de tu navegador.',
             });
+          } else if (err?.name !== 'AbortError') {
+            toast({
+              variant: "destructive",
+              title: "No se pudo activar el micrófono",
+              description:
+                err?.name === 'NotReadableError'
+                  ? 'Otra aplicación lo está usando. Ciérrala e inténtalo de nuevo.'
+                  : 'Comprueba que el dispositivo tenga un micrófono disponible e inténtalo de nuevo.',
+            });
           }
         }
       }
