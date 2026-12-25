@@ -2,6 +2,21 @@ import React from 'react';
 import { BookOpen, CheckCircle2, Sparkles } from 'lucide-react';
 import { CompletedLessonEntry } from '../../types';
 
+/** El texto guardado siempre dice "Hoy": la fecha real está en el id de la lección */
+export function lessonDateLabel(lesson: Pick<CompletedLessonEntry, 'id' | 'completedAt'>): string {
+  const done = new Date(Number(lesson.id.split('-').pop()));
+  if (!(done.getFullYear() >= 2020)) return lesson.completedAt;
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const day =
+    done.toDateString() === today.toDateString()
+      ? 'Hoy'
+      : done.toDateString() === yesterday.toDateString()
+        ? 'Ayer'
+        : done.toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  return `${day}, ${done.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
 interface ProgresoRecentLessonsProps {
   recentLessons: CompletedLessonEntry[];
   zenMode?: boolean;
@@ -71,7 +86,7 @@ export const ProgresoRecentLessons: React.FC<ProgresoRecentLessonsProps> = ({
                   <div className="flex items-center gap-2 text-[10px] text-slate-400">
                     <span className="truncate">{lesson.unitTitle || 'Academia'}</span>
                     <span>•</span>
-                    <span>{lesson.completedAt}</span>
+                    <span>{lessonDateLabel(lesson)}</span>
                   </div>
                 </div>
               </div>

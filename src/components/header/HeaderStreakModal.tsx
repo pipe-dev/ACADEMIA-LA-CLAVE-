@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Flame, X, CheckCircle2, Trophy, Award, Crown } from 'lucide-react';
 import { audioService } from '../../utils/audioService';
 import { isStreakLitToday } from '../../utils/streakPrompt';
+import { formatStreakPractice, hasPracticedForStreak } from '../../utils/practiceTime';
 import { DYNAMIC_STREAK_ACTIONS } from './headerTypes';
 
 interface HeaderStreakModalProps {
@@ -82,7 +83,7 @@ export const HeaderStreakModal: React.FC<HeaderStreakModalProps> = ({
             {streak} Días de Racha
           </h3>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-tight">
-            Completa al menos 1 lección o práctica al día para mantener encendido tu fuego vocal.
+            Practica al menos 5 minutos al día para mantener encendido tu fuego vocal.
           </p>
         </div>
 
@@ -178,7 +179,9 @@ export const HeaderStreakModal: React.FC<HeaderStreakModalProps> = ({
               <div className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 flex items-center gap-2">
                 <Flame className="w-4 h-4 text-orange-500 shrink-0 animate-pulse" />
                 <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium leading-tight">
-                  Tu fuego vocal aún no se ha encendido hoy.
+                  {hasPracticedForStreak()
+                    ? 'Ya practicaste 5 minutos: enciende tu fuego vocal de hoy.'
+                    : `Tu fuego vocal aún no se ha encendido hoy. Llevas ${formatStreakPractice()} de 5:00 minutos.`}
                 </p>
               </div>
 

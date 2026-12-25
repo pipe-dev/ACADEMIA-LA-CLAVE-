@@ -8,6 +8,7 @@ import { SOLFEGE_NOTES } from '../data/academyData';
 import { Music2, Play, Pause, ArrowLeft } from 'lucide-react';
 import { emitQuestEvent } from '../utils/dailyQuestsEngine';
 import { emitStreakEligibleAction } from '../utils/streakPrompt';
+import { usePracticeActivity } from '../utils/practiceTime';
 
 interface EscalasModalProps {
   isOpen?: boolean;
@@ -24,6 +25,7 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
 }) => {
   const [selectedScaleId, setSelectedScaleId] = useState<string>(QUICK_SCALES[0].id);
   const [isPlayingScale, setIsPlayingScale] = useState<boolean>(false);
+  usePracticeActivity(isPlayingScale);
   const [activeScaleStepIndex, setActiveScaleStepIndex] = useState<number | null>(null);
 
   const cancelScaleRef = useRef<(() => void) | null>(null);

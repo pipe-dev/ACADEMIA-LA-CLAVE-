@@ -92,7 +92,7 @@ export const StabilitySingingView: React.FC<StabilitySingingViewProps> = ({
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-50 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300 text-xs font-black shadow-2xs border border-purple-100 dark:border-purple-900/60">
           <Activity className="w-3.5 h-3.5 text-purple-500 animate-pulse" />
-          <span>Tiempo Restante: {timeLeft}s</span>
+          <span>{timeLeft === 10 && inTuneSeconds === 0 ? 'Empieza al afinar' : `Tiempo Restante: ${timeLeft}s`}</span>
         </div>
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 text-xs font-black shadow-2xs border border-emerald-100 dark:border-emerald-900/60">

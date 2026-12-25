@@ -4,6 +4,7 @@ import YouTube, { YouTubeProps } from 'react-youtube';
 import { FastForward } from 'lucide-react';
 import { LessonNode } from '../../types';
 import { audioService } from '../../utils/audioService';
+import { usePracticeActivity } from '../../utils/practiceTime';
 import { VideoPlayerControls } from './VideoPlayerControls';
 import {
   nodeVideoPlaybackTimes,
@@ -38,6 +39,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   onTransitionToVocalDiagnostic
 }) => {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  usePracticeActivity(isPlaying);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [isFastForwarding, setIsFastForwarding] = useState<boolean>(false);

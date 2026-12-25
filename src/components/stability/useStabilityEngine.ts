@@ -15,6 +15,12 @@ import { emitStreakEligibleAction } from '../../utils/streakPrompt';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
 import { SavedVocalRangeData, StabilityPhase, StabilityTrailPoint } from './stabilityTypes';
 
+// El reloj de 10 s arranca al sostener la nota este tiempo, o tras la espera máxima si no se logra
+const START_HOLD_MS = 200;
+const MAX_WAIT_MS = 10000;
+// Cortes así de breves (vibrato, parpadeos del detector) no rompen la nota sostenida
+const GAP_TOLERANCE_MS = 300;
+
 export interface UseStabilityEngineProps {
   isOpen?: boolean;
   isEmbeddedView?: boolean;
@@ -141,7 +147,6 @@ export function useStabilityEngine({
   // Performance refs
   const animFrameRef = useRef<number | null>(null);
   const challengeStartTimeRef = useRef<number>(0);
-  const lastFrameTimeRef = useRef<number>(0);
   const inTuneMsRef = useRef<number>(0);
   const latestPitchRef = useRef<number | null>(null);
   const lastStateUpdateRef = useRef<number>(0);
@@ -252,7 +257,6 @@ export function useStabilityEngine({
     latestPitchRef.current = null;
     const now = performance.now();
     challengeStartTimeRef.current = now;
-    lastFrameTimeRef.current = now;
     lastStateUpdateRef.current = now;
     lastPointTimeRef.current = now;
 
@@ -278,24 +282,17 @@ export function useStabilityEngine({
       return;
     }
 
-    // Los 10 segundos empiezan con el micrófono abierto, no mientras se acepta el permiso
+    // Los 10 segundos empiezan al alcanzar la nota: ni aceptar el permiso ni tomar aire los gasta
     const listeningSince = performance.now();
-    challengeStartTimeRef.current = listeningSince;
-    lastFrameTimeRef.current = listeningSince;
+    let clockStarted = false;
+    let inTuneSince: number | null = null;
+    let lastInTuneAt = 0;
     lastStateUpdateRef.current = listeningSince;
     lastPointTimeRef.current = listeningSince;
 
     const loop = () => {
       if (!isMountedRef.current || startSessionTokenRef.current !== sessionToken) return;
       const currentTime = performance.now();
-      const rawDeltaMs = currentTime - lastFrameTimeRef.current;
-      // Limitar deltaMs para evitar saltos ficticios si se cambia de pestaña
-      const deltaMs = Math.min(100, Math.max(0, rawDeltaMs));
-      lastFrameTimeRef.current = currentTime;
-
-      const elapsedSec = (currentTime - challengeStartTimeRef.current) / 1000;
-      const remainingSec = Math.max(0, 10 - elapsedSec);
-
       const pitch = latestPitchRef.current;
       let inTune = false;
       let currentCents = 0;
@@ -305,7 +302,6 @@ export function useStabilityEngine({
         currentCents = calculateCentsOff(pitch, targetFreq, true);
         if (Math.abs(currentCents) <= STABILITY_TOLERANCE_CENTS) {
           inTune = true;
-          inTuneMsRef.current = Math.min(10000, inTuneMsRef.current + deltaMs);
 
           if (currentTime - lastVibeRef.current > 1000) {
             audioService.vibrateInTune();
@@ -314,8 +310,27 @@ export function useStabilityEngine({
         }
       }
 
+      const sinceInTune = currentTime - lastInTuneAt;
+      if (!clockStarted) {
+        inTuneSince = inTune ? inTuneSince ?? currentTime : null;
+        if (inTuneSince !== null && currentTime - inTuneSince >= START_HOLD_MS) {
+          clockStarted = true;
+          challengeStartTimeRef.current = inTuneSince;
+          inTuneMsRef.current = currentTime - inTuneSince;
+        } else if (currentTime - listeningSince >= MAX_WAIT_MS) {
+          clockStarted = true;
+          challengeStartTimeRef.current = currentTime;
+        }
+      } else if (inTune && sinceInTune <= GAP_TOLERANCE_MS) {
+        inTuneMsRef.current += sinceInTune;
+      }
+      if (inTune) lastInTuneAt = currentTime;
+
+      const elapsedSec = clockStarted ? (currentTime - challengeStartTimeRef.current) / 1000 : 0;
+      const remainingSec = Math.max(0, 10 - elapsedSec);
+
       // Grabar puntos de la curva de estabilidad cada ~75ms
-      if (currentTime - lastPointTimeRef.current >= 75) {
+      if (clockStarted && currentTime - lastPointTimeRef.current >= 75) {
         lastPointTimeRef.current = currentTime;
         trailPointsRef.current.push({
           time: Number(elapsedSec.toFixed(2)),
@@ -329,7 +344,9 @@ export function useStabilityEngine({
 
       // Check if 10 seconds finished
       if (remainingSec <= 0) {
-        const finalHeld = inTuneMsRef.current / 1000;
+        // Un corte breve justo al final tampoco descuenta
+        if (!inTune && sinceInTune <= GAP_TOLERANCE_MS) inTuneMsRef.current += sinceInTune;
+        const finalHeld = Math.min(10, inTuneMsRef.current / 1000);
         finishChallenge(finalHeld);
         return;
       }

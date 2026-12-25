@@ -136,7 +136,7 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
         {!hasNativePrompt && !isInIframe && !isIOS && (
           <div className="space-y-3">
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Abre el menú de tu navegador (Chrome / Edge / Samsung Internet) y selecciona **"Instalar aplicación"** o **"Agregar a pantalla principal"**.
+              Abre el menú de tu navegador (Chrome / Edge / Samsung Internet) y selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a pantalla principal"</strong>.
             </p>
             <button
               onClick={onClose}

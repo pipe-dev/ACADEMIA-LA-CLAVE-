@@ -285,19 +285,48 @@ async function run() {
   define('performance', { now: () => clock });
   define('requestAnimationFrame', (fn: () => void) => ((frame = fn), 1));
   define('fetch', async () => ({ ok: false }));
-  (audioService as any).startMicrophone = () => new Promise((done) => (allowMic = done));
+  let sing: (hz: number) => void = noop;
+  (audioService as any).startMicrophone = (onPitch: (hz: number) => void) => {
+    sing = onPitch;
+    return new Promise((done) => (allowMic = done));
+  };
   const stability = mount(() => useStabilityEngine({ isOpen: true }));
   const starting = stability.current.startChallenge();
   clock += 8000;
   allowMic(true);
   await starting;
-  clock += 5000;
-  frame();
-  assert.equal(stability.current.phase, 'singing');
+  const sustain = (ms: number, hz: number) => {
+    sing(hz);
+    for (let t = 0; t < ms && stability.current.phase === 'singing'; t += 50) {
+      clock += 50;
+      frame();
+    }
+  };
+  // Tomar aire no gasta tiempo; una nota sostenida con cortes breves llega a los 10 s de la insignia
+  const hz = stability.current.selectedNote.frequency;
+  sustain(4000, 0);
+  assert.equal(stability.current.timeLeft, 10);
+  sustain(5100, hz);
   assert.equal(stability.current.timeLeft, 5);
-  clock += 5000;
-  frame();
+  sustain(200, 0);
+  sustain(6000, hz);
   assert.equal(stability.current.phase, 'results');
+  assert.equal(stability.current.finalScore, 10);
+  const { evaluateBadges } = await import('../../../utils/badgeHelper');
+  assert.equal(evaluateBadges(INITIAL_USER_STATS).find((b) => b.id === 'badge_44')?.unlocked, true);
+
+  // Soltar la nota de verdad sí descuenta, y sin cantar el reto termina solo
+  const attempt = async (sing: () => void) => {
+    const started = stability.current.startChallenge();
+    allowMic(true);
+    await started;
+    sing();
+    assert.equal(stability.current.phase, 'results');
+    return stability.current.finalScore;
+  };
+  const broken = await attempt(() => (sustain(3000, hz), sustain(2000, 0), sustain(9000, hz)));
+  assert.ok(broken > 7 && broken < 8.5, `con 2 s de silencio no llega a 10 (${broken})`);
+  assert.equal(await attempt(() => sustain(25000, 0)), 0);
 
   // 12. Una nota que seguía cargando no suena después de detenerla
   const { voicePlayback } = await import('../../../utils/voicePlaybackService');
@@ -325,6 +354,44 @@ async function run() {
   await heardNote;
   assert.equal(sounded, 1, 'la nota sin cancelar sí suena');
   audioService.stopMicrophone();
+
+  // 13. La racha exige 5 minutos reales: solo suma mientras se practica y con la app a la vista
+  storage.clear();
+  const { emitMicActive, isMicActiveGlobal } = await import('../../../utils/micEvents');
+  const { getPracticeSecondsToday } = await import('../../../utils/practiceTime');
+  const { emitStreakEligibleAction } = await import('../../../utils/streakPrompt');
+  Object.values(TOUR_KEYS).forEach((key) => storage.set(key as string, 'true'));
+  const timers: (() => void)[] = [];
+  define('setInterval', (fn: () => void, ms: number) => (ms === 1000 && timers.push(fn), 0));
+  const streak = game();
+  const seconds = (n: number) => {
+    for (let i = 0; i < n; i++) timers.forEach((tick) => tick());
+  };
+  karaoke.current.setIsPlaying(false); // la canción del bloque 6 seguía sonando
+  assert.equal(isMicActiveGlobal(), false);
+  seconds(400);
+  assert.equal(getPracticeSecondsToday(), 0, 'mirar la app no es practicar');
+  emitMicActive(true);
+  seconds(299);
+  emitStreakEligibleAction();
+  assert.equal(streak.current.streakPromptOpen, false, 'con 4:59 aún no se enciende');
+  (document as any).visibilityState = 'hidden';
+  seconds(60);
+  assert.equal(getPracticeSecondsToday(), 299);
+  (document as any).visibilityState = 'visible';
+  seconds(1);
+  assert.ok(streak.current.toasts.some((t) => t.title.includes('5 minutos')));
+  emitStreakEligibleAction();
+  assert.equal(streak.current.streakPromptOpen, true);
+  emitMicActive(false);
+
+  // 14. Las lecciones recientes no dicen "Hoy" para siempre
+  const { lessonDateLabel } = await import('../../progreso/ProgresoRecentLessons');
+  const at = (daysAgo: number) =>
+    lessonDateLabel({ id: `u1-node1-${new Date().setDate(new Date().getDate() - daysAgo)}`, completedAt: 'Hoy, 10:00' });
+  assert.match(at(0), /^Hoy, /);
+  assert.match(at(1), /^Ayer, /);
+  assert.doesNotMatch(at(5), /Hoy|Ayer/);
 
   console.log('✅ game flows: all tests passed');
   process.exit(0);

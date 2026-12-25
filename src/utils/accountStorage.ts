@@ -23,6 +23,7 @@ export const ACCOUNT_PROGRESS_STORAGE_KEYS = [
   'laclave_streak_claimed_date',
   'laclave_last_streak_date',
   'laclave_streak_freezes',
+  'laclave_streak_practice_v1',
   'laclave_seen_progress_news_v2',
   'laclave_tuner_progress_v2',
   'laclave_tuner_max_combo',

@@ -282,6 +282,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
   const handleAvatarFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // permite volver a elegir la misma foto si falló
     if (!file || !file.type.startsWith('image/')) return;
     if (file.size > 5 * 1024 * 1024) {
       alert('La imagen seleccionada supera los 5MB.');
@@ -291,6 +292,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     if (localPreviewBlobRef.current) {
       URL.revokeObjectURL(localPreviewBlobRef.current);
     }
+    const previousAvatar = selectedAvatar.startsWith('blob:') ? DEFAULT_VOCAL_AVATARS[0].url : selectedAvatar;
+    const uploadFailed = () => {
+      setSelectedAvatar(previousAvatar);
+      alert('No se pudo subir tu foto. Revisa tu conexión e inténtalo de nuevo, o elige un avatar.');
+      return null;
+    };
     const localPreviewUrl = URL.createObjectURL(file);
     localPreviewBlobRef.current = localPreviewUrl;
     setSelectedAvatar(localPreviewUrl);
@@ -307,9 +314,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           setSelectedAvatar(res.url);
           return res.url;
         }
-        return null;
+        return uploadFailed();
       } catch {
-        return null;
+        return uploadFailed();
       } finally {
         setIsUploading(false);
       }

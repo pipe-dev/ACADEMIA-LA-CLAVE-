@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { voicePlayback } from '../../utils/voicePlaybackService';
 import { audioService } from '../../utils/audioService';
+import { usePracticeActivity } from '../../utils/practiceTime';
 import {
   RhythmPatternItem,
   RhythmPhase,
@@ -79,6 +80,7 @@ export function useRhythmEngine({
   autoStart = true,
 }: UseRhythmEngineParams) {
   const [phase, setPhase] = useState<RhythmPhase>('guide');
+  usePracticeActivity(phase === 'playing');
   const [score, setScore] = useState<number>(0);
   const [floatingTexts, setFloatingTexts] = useState<FloatingFeedbackText[]>([]);
   const [combo, setCombo] = useState<number>(0);

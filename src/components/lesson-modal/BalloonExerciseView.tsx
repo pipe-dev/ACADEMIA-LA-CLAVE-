@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { audioService } from '../../utils/audioService';
+import { usePracticeActivity } from '../../utils/practiceTime';
 import { BALLOON_COLOR_THEMES, BalloonColorTheme } from './lessonModalTypes';
 import { CheckCircle2, Zap, Play, Pause, RotateCcw } from 'lucide-react';
 
@@ -18,6 +19,7 @@ export const BalloonExerciseView: React.FC<BalloonExerciseViewProps> = ({
     BALLOON_COLOR_THEMES[balloonThemeIdx] || BALLOON_COLOR_THEMES[0];
 
   const [balloonActive, setBalloonActive] = useState<boolean>(true);
+  usePracticeActivity(balloonActive);
   const [balloonTotalSecs, setBalloonTotalSecs] = useState<number>(0);
   const totalSecsRef = useRef<number>(0);
   const onCompleteRef = useRef(onComplete);

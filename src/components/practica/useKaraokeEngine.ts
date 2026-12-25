@@ -5,6 +5,7 @@ import { audioService } from '../../utils/audioService';
 import { usePitchDetection } from '../../hooks/use-pitch-detection';
 import { useVocalRemover } from '../../hooks/use-vocal-remover';
 import { emitStreakEligibleAction } from '../../utils/streakPrompt';
+import { usePracticeActivity } from '../../utils/practiceTime';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
 import { CatalogTrack, saveKaraokeScore } from './practicaTypes';
 import { useKaraokeScoring } from './useKaraokeScoring';
@@ -339,6 +340,7 @@ export function useKaraokeEngine({
 
   // ─── Acumulador de Minutos de Práctica Real en Karaoke ───
   const practiceSecondsAccumRef = useRef<number>(0);
+  usePracticeActivity(isPlaying && !isPlaybackMode);
   useEffect(() => {
     // Escuchar la propia grabación no cuenta como minutos de práctica
     if (!isPlaying || isPlaybackMode) return;

@@ -9,6 +9,7 @@ import {
   isStreakLitToday,
   claimDailyStreakAtomic,
 } from '../utils/streakPrompt';
+import { formatStreakPractice, hasPracticedForStreak } from '../utils/practiceTime';
 
 interface StreakFlameViewProps {
   currentStreak: number;
@@ -77,7 +78,7 @@ export const StreakFlameView: React.FC<StreakFlameViewProps> = ({
 
   // Complete Ignition Trigger
   const handleIgniteComplete = useCallback(() => {
-    if (isIgnited) return;
+    if (isIgnited || !hasPracticedForStreak()) return;
 
     // Validación y candado atómico con reinicio a 1 si se rompió la racha
     const { updated, newStreak } = claimDailyStreakAtomic(currentStreak);
@@ -384,6 +385,9 @@ export const StreakFlameView: React.FC<StreakFlameViewProps> = ({
       return;
     }
 
+    // Sin los 5 minutos de práctica la llama no se puede encender todavía
+    if (!hasPracticedForStreak()) return;
+
     setIsDragging(true);
   };
 
@@ -496,7 +500,11 @@ export const StreakFlameView: React.FC<StreakFlameViewProps> = ({
           >
             <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-amber-400 dark:border-amber-500/50 px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-300 flex items-center gap-2 shadow-xl whitespace-nowrap">
               <ChevronUp className="w-4 h-4 text-amber-500 animate-pulse" />
-              <span>Desliza ↑ sobre la llama ({Math.round(dragProgress * 100)}%)</span>
+              <span>
+                {hasPracticedForStreak()
+                  ? `Desliza ↑ sobre la llama (${Math.round(dragProgress * 100)}%)`
+                  : `Practica 5 minutos hoy para encenderla (${formatStreakPractice()} de 5:00)`}
+              </span>
             </div>
           </motion.div>
         ) : (

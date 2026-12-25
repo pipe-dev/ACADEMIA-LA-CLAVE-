@@ -15,6 +15,7 @@ import {
   getStoredStreakFreezes,
   setStoredStreakFreezes,
 } from '../../utils/streakPrompt';
+import { hasPracticedForStreak, tickPracticeSecond } from '../../utils/practiceTime';
 import { isTourActive, isTourPendingOrActive } from '../../utils/tour';
 import { recordDayPracticeMinutes } from '../../utils/calendarWeekHelper';
 import { recordDailyXpGain, recordDailyXpSnapshot } from '../../utils/xpEvolutionHelper';
@@ -163,8 +164,9 @@ export function useGlobalGameState({
   const progressBadgeCount = Math.max(0, totalProgressNews - seenProgressCount);
 
   // Clear unseen news count when activeTab === 'progreso'
+  // Si el total baja (misiones nuevas cada día), lo visto baja con él: si no, taparía los avisos siguientes
   useEffect(() => {
-    if (activeTab === 'progreso' && totalProgressNews !== seenProgressCount) {
+    if (totalProgressNews < seenProgressCount || (activeTab === 'progreso' && totalProgressNews !== seenProgressCount)) {
       setSeenProgressCount(totalProgressNews);
       try {
         localStorage.setItem('laclave_seen_progress_news_v2', String(totalProgressNews));
@@ -277,6 +279,9 @@ export function useGlobalGameState({
       return;
     }
 
+    // La racha se gana con 5 minutos reales de práctica, no con un solo ejercicio
+    if (!hasPracticedForStreak()) return;
+
     if (isTourActive() || isTourPendingOrActive('academia')) {
       if (tourListenerRef.current) return;
       const handleTourEnd = () => {
@@ -295,6 +300,19 @@ export function useGlobalGameState({
     }
     setStreakPromptOpen(true);
   }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (tickPracticeSecond() && !isStreakLitToday()) {
+        addToast({
+          type: 'quest',
+          title: '¡5 minutos de práctica!',
+          description: 'Ya puedes encender tu racha de hoy.',
+        });
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [addToast]);
 
   useEffect(() => {
     const unsubscribe = subscribeStreakEligibleAction(openStreakPrompt);

@@ -20,7 +20,7 @@ export const DYNAMIC_STREAK_ACTIONS: DynamicStreakAction[] = [
     tab: 'academia',
     name: 'Academia',
     litText: 'Continuar Lecciones en Academia',
-    unlitText: 'Completar Lección para Asegurar Racha',
+    unlitText: 'Practicar Lección para Asegurar Racha',
     icon: 'map',
   },
   {

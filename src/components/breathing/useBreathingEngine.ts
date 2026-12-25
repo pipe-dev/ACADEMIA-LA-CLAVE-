@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { audioService } from '../../utils/audioService';
 import confetti from 'canvas-confetti';
 import { emitStreakEligibleAction } from '../../utils/streakPrompt';
+import { usePracticeActivity } from '../../utils/practiceTime';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
 import {
   BREATHING_TECHNIQUES,
@@ -13,6 +14,7 @@ import {
 export function useBreathingEngine(onGrantXp?: (amount: number) => void) {
   const [selectedTechId, setSelectedTechId] = useState<string>('diafragmatico-426');
   const [isActive, setIsActive] = useState<boolean>(false);
+  usePracticeActivity(isActive);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [balloonColor, setBalloonColorState] = useState<BalloonColor>(() => {
     try {
