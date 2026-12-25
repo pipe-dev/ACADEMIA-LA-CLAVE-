@@ -639,6 +639,62 @@ export const userDb = {
     );
   },
 
+  /**
+   * Guarda solo si la fila sigue en la versión que leyó quien escribe (null = aún no existe).
+   * Devuelve null si otro dispositivo o el panel la cambió antes.
+   */
+  async saveUserProgressIfUnchanged(
+    data: { userId: string; userEmail: string; xp: number; level: number; streak: number; progressData: string },
+    expectedVersion: string | null
+  ): Promise<UserProgressRecord | null> {
+    // La versión es la fecha de guardado: siempre avanza, aunque dos escrituras caigan en el mismo milisegundo
+    const previousMs = expectedVersion ? new Date(expectedVersion).getTime() : NaN;
+    const nextMs = Number.isFinite(previousMs) ? Math.max(Date.now(), previousMs + 1) : Date.now();
+    const record: UserProgressRecord = {
+      user_id: data.userId,
+      user_email: data.userEmail.toLowerCase(),
+      xp: data.xp,
+      level: data.level,
+      streak: data.streak,
+      progress_data: data.progressData,
+      updated_at: new Date(nextMs).toISOString(),
+    };
+
+    if (isD1Configured()) {
+      const values = [record.user_email, record.xp, record.level, record.streak, record.progress_data, record.updated_at];
+      try {
+        const rows =
+          expectedVersion === null
+            ? await executeCloudflareQuery(
+                `INSERT INTO user_progress (user_email, xp, level, streak, progress_data, updated_at, user_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(user_id) DO NOTHING
+                 RETURNING user_id`,
+                [...values, record.user_id]
+              )
+            : await executeCloudflareQuery(
+                `UPDATE user_progress
+                 SET user_email = ?, xp = ?, level = ?, streak = ?, progress_data = ?, updated_at = ?
+                 WHERE user_id = ? AND updated_at = ?
+                 RETURNING user_id`,
+                [...values, record.user_id, expectedVersion]
+              );
+        return rows.length > 0 ? record : null;
+      } catch (e: any) {
+        console.error('Cloudflare saveUserProgressIfUnchanged error:', e);
+        throw new Error(`Error en D1 al guardar progreso: ${e.message || e}`);
+      }
+    }
+
+    const state = loadLocalState();
+    const index = state.progress.findIndex((p) => p.user_id === data.userId);
+    if ((index >= 0 ? state.progress[index].updated_at : null) !== expectedVersion) return null;
+    if (index >= 0) state.progress[index] = record;
+    else state.progress.push(record);
+    saveLocalState(state);
+    return record;
+  },
+
   async saveUserProgress(data: {
     userId: string;
     userEmail: string;

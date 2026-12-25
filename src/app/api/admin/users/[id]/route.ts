@@ -62,6 +62,16 @@ function buildSynchronizedProgressData(
   return JSON.stringify(parsed);
 }
 
+function withProgressName(rawProgressData: string, name: string): string {
+  try {
+    const parsed = JSON.parse(rawProgressData);
+    if (!parsed?.userStats || typeof parsed.userStats !== 'object') return rawProgressData;
+    return JSON.stringify({ ...parsed, userStats: { ...parsed.userStats, name } });
+  } catch {
+    return rawProgressData;
+  }
+}
+
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
     status: 204,
@@ -190,32 +200,42 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
       updated = await userDb.updateUser(id, sanitizedUpdates);
 
-      // Edicion sincronizada de nivel, XP, racha y userStats dentro de progress_data
-      if (hasProgressUpdates && updated) {
-        const existingProgress = await userDb.getUserProgress(user.id);
-        const resolvedXp = nextXp !== null ? nextXp : (existingProgress?.xp ?? 0);
-        const resolvedLevel =
-          nextLevel !== null
-            ? nextLevel
-            : nextXp !== null
-            ? calculateLevelFromXP(resolvedXp).level
-            : (existingProgress?.level ?? 1);
-        const resolvedStreak = nextStreak !== null ? nextStreak : (existingProgress?.streak ?? 0);
-        const syncedProgressData = buildSynchronizedProgressData(
-          existingProgress?.progress_data,
-          resolvedXp,
-          resolvedLevel,
-          resolvedStreak
-        );
+      // Edicion sincronizada de nombre, nivel, XP, racha y userStats dentro de progress_data.
+      // Si el alumno guarda a la vez, se relee y se reaplica para no perder ninguno de los dos cambios.
+      if (updated && (hasProgressUpdates || sanitizedUpdates.name !== undefined)) {
+        let applied = false;
+        for (let attempt = 0; attempt < 5 && !applied; attempt++) {
+          const existingProgress = await userDb.getUserProgress(user.id);
+          if (!existingProgress && !hasProgressUpdates) break;
+          const resolvedXp = nextXp !== null ? nextXp : (existingProgress?.xp ?? 0);
+          const resolvedLevel =
+            nextLevel !== null
+              ? nextLevel
+              : nextXp !== null
+              ? calculateLevelFromXP(resolvedXp).level
+              : (existingProgress?.level ?? 1);
+          const resolvedStreak = nextStreak !== null ? nextStreak : (existingProgress?.streak ?? 0);
+          let progressData = hasProgressUpdates
+            ? buildSynchronizedProgressData(existingProgress?.progress_data, resolvedXp, resolvedLevel, resolvedStreak)
+            : existingProgress!.progress_data;
+          if (sanitizedUpdates.name !== undefined) {
+            progressData = withProgressName(progressData, sanitizedUpdates.name);
+          }
 
-        await userDb.saveUserProgress({
-          userId: user.id,
-          userEmail: sanitizedUpdates.email || user.email,
-          level: resolvedLevel,
-          xp: resolvedXp,
-          streak: resolvedStreak,
-          progressData: syncedProgressData,
-        });
+          const saved = await userDb.saveUserProgressIfUnchanged(
+            {
+              userId: user.id,
+              userEmail: sanitizedUpdates.email || user.email,
+              level: resolvedLevel,
+              xp: resolvedXp,
+              streak: resolvedStreak,
+              progressData,
+            },
+            existingProgress?.updated_at ?? null
+          );
+          applied = saved !== null;
+          if (!applied && attempt === 4) throw new Error('El progreso del alumno cambio durante la edicion.');
+        }
       }
     }
 

@@ -1,55 +1,17 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { NextRequest } from 'next/server';
+import { installMemoryD1 } from './memoryD1';
 import { userDb, DuplicateEmailError } from '../userDb';
 import { checkRateLimitDistributed } from '../securityService';
 import { GET as backupGET, POST as backupPOST } from '../../app/api/admin/backup/route';
 import { POST as usersPOST } from '../../app/api/admin/users/route';
 
-// Ejecuta el SQL real sobre d1/schema.sql en una base en memoria. Nunca toca la D1 remota:
-// el binding global tiene prioridad sobre las credenciales REST.
 console.log('--- Running D1 integrity tests ---');
 
 const ADMIN_KEY = 'test_admin_key_d1_integrity_0123456789';
 process.env.ADMIN_SECRET = ADMIN_KEY;
 
-// @types/node del proyecto aún no describe node:sqlite (Node >= 22.13)
-interface SqliteDb {
-  exec(sql: string): void;
-  prepare(sql: string): { all(...p: any[]): unknown[]; get(...p: any[]): unknown; run(...p: any[]): unknown };
-}
-const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)('node:sqlite') as {
-  DatabaseSync: new (path: string) => SqliteDb;
-};
-const sqlite = new DatabaseSync(':memory:');
-sqlite.exec(fs.readFileSync('d1/schema.sql', 'utf8'));
-
-type Bound = { sql: string; params: any[] };
-const runAll = ({ sql, params }: Bound) => sqlite.prepare(sql).all(...params) as any[];
-(globalThis as any).DB = {
-  prepare(sql: string) {
-    const make = (params: any[]) => ({
-      sql,
-      params,
-      all: async () => ({ results: runAll({ sql, params }) }),
-      first: async () => runAll({ sql, params })[0] ?? null,
-      run: async () => ({ success: true, meta: {}, results: runAll({ sql, params }) }),
-    });
-    return { ...make([]), bind: (...params: any[]) => make(params) };
-  },
-  async batch(statements: Bound[]) {
-    sqlite.exec('BEGIN');
-    try {
-      const out = statements.map((s) => ({ results: runAll(s) }));
-      sqlite.exec('COMMIT');
-      return out;
-    } catch (err) {
-      sqlite.exec('ROLLBACK');
-      throw err;
-    }
-  },
-};
+const sqlite = installMemoryD1();
 
 const count = (table: string) => (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 const adminRequest = (path: string, body?: unknown) =>

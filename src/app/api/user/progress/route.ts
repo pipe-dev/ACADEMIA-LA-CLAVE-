@@ -79,7 +79,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Cuerpo JSON invalido.' }, { status: 400 });
     }
 
-    const { xp, streak, progressData, name: bodyName } = body as Record<string, unknown>;
+    const { xp, streak, progressData, name: bodyName, baseVersion } = body as Record<string, unknown>;
+
+    if (baseVersion !== undefined && baseVersion !== null && (typeof baseVersion !== 'string' || baseVersion.length > 40)) {
+      return NextResponse.json({ error: 'baseVersion invalido.' }, { status: 400 });
+    }
 
     if (xp !== undefined && (typeof xp !== 'number' || !Number.isFinite(xp) || xp < 0 || xp > 1_000_000)) {
       return NextResponse.json(
@@ -108,10 +112,6 @@ export async function POST(request: NextRequest) {
     if (targetName) {
       targetName = sanitizeString(targetName, 80);
     }
-    if (targetName && targetName !== user.name) {
-      await userDb.updateUser(user.id, { name: targetName }).catch(() => {});
-    }
-
     const rawData = typeof progressData === 'string' ? progressData : JSON.stringify(progressData || {});
     // Enforce max 500KB payload to prevent bombing (Pillar 4)
     if (rawData.length > 500000) {
@@ -140,14 +140,34 @@ export async function POST(request: NextRequest) {
     const xpSpent = typeof rawSpent === 'number' && Number.isFinite(rawSpent) ? Math.min(1_000_000, Math.max(0, rawSpent)) : 0;
     const computedLevel = calculateLevelFromXP(getLifetimeXp({ xp: sanitizedXp, xpSpent })).level;
 
-    const saved = await userDb.saveUserProgress({
+    const record = {
       userId: user.id,
       userEmail: user.email,
       xp: sanitizedXp,
       level: computedLevel,
       streak: sanitizedStreak,
       progressData: sanitizedProgressData,
-    });
+    };
+    // Sin baseVersion escribe una app abierta antes de esta versión: se acepta como hasta ahora
+    const saved =
+      baseVersion === undefined
+        ? await userDb.saveUserProgress(record)
+        : await userDb.saveUserProgressIfUnchanged(record, baseVersion);
+    if (!saved) {
+      return NextResponse.json(
+        {
+          error: 'El progreso cambio en otro dispositivo.',
+          code: 'PROGRESS_CONFLICT',
+          progress: await userDb.getUserProgress(user.id),
+        },
+        { status: 409, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, private' } }
+      );
+    }
+
+    // Solo con el guardado aceptado: un dispositivo atrasado no debe deshacer un cambio de nombre
+    if (targetName && targetName !== user.name) {
+      await userDb.updateUser(user.id, { name: targetName }).catch(() => {});
+    }
 
     return NextResponse.json({
       success: true,

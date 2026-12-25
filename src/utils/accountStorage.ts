@@ -3,6 +3,7 @@ import { DAILY_QUESTS_STORAGE_KEY, LEGACY_DAILY_QUESTS_STORAGE_KEY } from './dai
 import { getLocalCalendarDate } from './streakPrompt';
 
 export const SYNC_OWNER_STORAGE_KEY = 'laclave_sync_owner_user_id';
+export const SYNC_RECORD_STORAGE_KEY = 'laclave_progress_sync_record_v1';
 
 export const ACCOUNT_PROGRESS_STORAGE_KEYS = [
   'laclave_user_stats_v6',
@@ -17,6 +18,7 @@ export const ACCOUNT_PROGRESS_STORAGE_KEYS = [
   'laclave_profile_configured',
   'laclave_progress_last_synced_hash',
   'laclave_progress_sync_pending',
+  SYNC_RECORD_STORAGE_KEY,
   'laclave_offline_queue_v1',
   'laclave_streak_claimed_date',
   'laclave_last_streak_date',
