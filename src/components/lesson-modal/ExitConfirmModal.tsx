@@ -7,12 +7,20 @@ interface ExitConfirmModalProps {
   isOpen: boolean;
   onContinuePracticing: () => void;
   onConfirmExit: () => void;
+  title?: string;
+  description?: string;
+  continueLabel?: string;
+  exitLabel?: string;
 }
 
 export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
   isOpen,
   onContinuePracticing,
-  onConfirmExit
+  onConfirmExit,
+  title = '¿Salir de la lección?',
+  description = 'Si abandonas ahora, perderás el progreso de esta lección o ejercicio en curso.',
+  continueLabel = 'Continuar practicando',
+  exitLabel = 'Abandonar lección'
 }) => {
   if (!isOpen) return null;
 
@@ -31,10 +39,10 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
 
         <div className="space-y-1">
           <h4 className="font-heading font-bold text-lg text-[#0b1c30] dark:text-[#d3e4fe]">
-            ¿Salir de la lección?
+            {title}
           </h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Si abandonas ahora, perderás el progreso de esta lección o ejercicio en curso.
+            {description}
           </p>
         </div>
 
@@ -46,7 +54,7 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
             }}
             className="w-full py-3 rounded-full tactile-btn-primary font-heading font-bold text-xs cursor-pointer"
           >
-            Continuar practicando
+            {continueLabel}
           </button>
 
           <button
@@ -56,7 +64,7 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
             }}
             className="w-full py-2.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-heading font-bold text-xs transition-colors cursor-pointer"
           >
-            Abandonar lección
+            {exitLabel}
           </button>
         </div>
       </div>

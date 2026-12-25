@@ -204,7 +204,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     tunerMode,
     selectedNote,
     activeTargetNote,
-    selectedDifficulty: levelsHook.selectedDifficulty,
+    selectedDifficulty: levelsHook.activeDifficulty,
     difficulty,
     challengeNotes: levelsHook.challengeNotes,
     challengeIndex: levelsHook.challengeIndex,
@@ -286,7 +286,8 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
   const handleSaveManualRange = (data: {
     classification: string; noteMin: string; noteMax: string; minHz: number; maxHz: number; gender: 'masculino' | 'femenino';
   }) => {
-    const rangeData = { classification: data.classification, noteMin: data.noteMin, noteMax: data.noteMax, minHz: data.minHz, maxHz: data.maxHz };
+    // El género viaja con el rango: la expansión automática lo usa para reclasificar la voz
+    const rangeData = { classification: data.classification, noteMin: data.noteMin, noteMax: data.noteMax, minHz: data.minHz, maxHz: data.maxHz, gender: data.gender };
     setEffectiveRangeData(rangeData);
     setGender(data.gender);
     setIsRangeRequiredModalOpen(false);
@@ -344,10 +345,10 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
 
   const isRhythmActive =
     tunerMode === 'niveles' &&
-    levelsHook.selectedDifficulty !== 'Calentamiento' &&
-    difficultyLevels[levelsHook.selectedDifficulty as ChallengeDifficulty]?.[levelsHook.currentLevel - 1] === 0;
+    levelsHook.activeDifficulty !== 'Calentamiento' &&
+    difficultyLevels[levelsHook.activeDifficulty as ChallengeDifficulty]?.[levelsHook.currentLevel - 1] === 0;
 
-  const rhythmConfig = getRhythmChallengeConfig(levelsHook.selectedDifficulty, levelsHook.currentLevel);
+  const rhythmConfig = getRhythmChallengeConfig(levelsHook.activeDifficulty, levelsHook.currentLevel);
 
   // ─── 7. Early Returns for Sub-Views ───────────────────────────────
   if (activeSubView) {
@@ -402,7 +403,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         winStars={levelsHook.winStars}
         winXp={levelsHook.winXp}
         onNextLevel={levelsHook.handleNextLevel}
-        onReplayLevel={() => levelsHook.startLevel(levelsHook.selectedDifficultyRef.current, levelsHook.currentLevelRef.current)}
+        onReplayLevel={() => levelsHook.startLevel(levelsHook.activeDifficultyRef.current, levelsHook.currentLevelRef.current)}
         onCloseWinModal={() => {
           levelsHook.setIsWinModalOpen(false);
           levelsHook.setIsLevelSelectOpen(true);
@@ -411,7 +412,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         userLives={userStats.lives ?? 1}
         onRetryLevel={() => {
           pitchHook.setIsLevelFailed(false);
-          levelsHook.startLevel(levelsHook.selectedDifficulty, levelsHook.currentLevel);
+          levelsHook.startLevel(levelsHook.activeDifficulty, levelsHook.currentLevel);
         }}
         onExitLevelToLibre={() => {
           levelsHook.clearLevelTimers();
@@ -459,6 +460,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         />
       ) : isRhythmActive ? (
         <TunerRhythmView
+          key={levelsHook.levelRunId}
           level={levelsHook.currentLevel}
           pattern={rhythmConfig.pattern}
           bpm={rhythmConfig.bpm}
@@ -478,7 +480,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
           {/* ─── Tuner Visualizer Card ─── */}
           <TunerSphereCard
             tunerMode={tunerMode}
-            selectedDifficulty={levelsHook.selectedDifficulty}
+            selectedDifficulty={levelsHook.activeDifficulty}
             currentLevel={levelsHook.currentLevel}
             comboCount={levelsHook.comboCount}
             showComboAnimation={levelsHook.showComboAnimation}

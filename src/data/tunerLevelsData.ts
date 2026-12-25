@@ -182,12 +182,12 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
   ],
   22: [ // 230 BPM
     { time: 0, instrument: 'kick' },
-    { time: 130, instrument: 'kick' },
-    { time: 260, instrument: 'clap' },
-    { time: 520, instrument: 'kick' },
-    { time: 780, instrument: 'clap' },
-    { time: 1040, instrument: 'kick' },
-    { time: 1300, instrument: 'clap' }
+    { time: 261, instrument: 'kick' },
+    { time: 522, instrument: 'clap' },
+    { time: 783, instrument: 'kick' },
+    { time: 1043, instrument: 'clap' },
+    { time: 1304, instrument: 'kick' },
+    { time: 1565, instrument: 'clap' }
   ],
   23: [ // 240 BPM
     { time: 0, instrument: 'kick' },
@@ -267,13 +267,13 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
     { time: 0, instrument: 'kick' },
     { time: 324, instrument: 'kick' },
     { time: 649, instrument: 'clap' },
-    { time: 1135, instrument: 'kick' },
-    { time: 1459, instrument: 'kick' },
+    { time: 1297, instrument: 'kick' },
+    { time: 1622, instrument: 'kick' },
     { time: 1946, instrument: 'clap' }
   ],
   31: [ // 190 BPM
     { time: 0, instrument: 'kick' },
-    { time: 474, instrument: 'clap' },
+    { time: 316, instrument: 'clap' },
     { time: 632, instrument: 'kick' },
     { time: 947, instrument: 'clap' },
     { time: 1263, instrument: 'kick' },
@@ -293,7 +293,7 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
     { time: 0, instrument: 'kick' },
     { time: 300, instrument: 'kick' },
     { time: 600, instrument: 'clap' },
-    { time: 1050, instrument: 'kick' },
+    { time: 900, instrument: 'kick' },
     { time: 1200, instrument: 'kick' },
     { time: 1500, instrument: 'clap' },
     { time: 1800, instrument: 'clap' }
@@ -310,7 +310,7 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
   ],
   35: [ // 210 BPM
     { time: 0, instrument: 'kick' },
-    { time: 429, instrument: 'clap' },
+    { time: 286, instrument: 'clap' },
     { time: 571, instrument: 'kick' },
     { time: 857, instrument: 'clap' },
     { time: 1143, instrument: 'kick' },
@@ -323,7 +323,7 @@ export const rhythmPatterns: Record<number, { time: number; instrument: 'clap' |
     { time: 279, instrument: 'kick' },
     { time: 558, instrument: 'clap' },
     { time: 837, instrument: 'kick' },
-    { time: 977, instrument: 'kick' },
+    { time: 1116, instrument: 'kick' },
     { time: 1395, instrument: 'clap' },
     { time: 1674, instrument: 'kick' },
     { time: 1953, instrument: 'clap' }

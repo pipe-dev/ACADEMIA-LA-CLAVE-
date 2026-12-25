@@ -40,6 +40,7 @@ export interface UserStats {
   level: number;
   levelTitle: string;
   xp: number;
+  xpSpent?: number; // XP gastado en la tienda: el nivel se calcula con xp + xpSpent para que comprar no lo baje
   maxXP: number;
   lessonsCompleted?: number;
   practiceMinutes?: number;

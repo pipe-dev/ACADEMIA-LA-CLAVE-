@@ -175,6 +175,7 @@ export function useLivesState({
       const updatedStats: UserStats = {
         ...prev,
         xp: prev.xp - STREAK_FREEZE_PRICE,
+        xpSpent: (prev.xpSpent ?? 0) + STREAK_FREEZE_PRICE,
         streakFreezes: Math.min(MAX_STREAK_FREEZES, prevFreezes + 1),
       };
       try {

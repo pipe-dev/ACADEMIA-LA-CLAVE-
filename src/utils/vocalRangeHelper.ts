@@ -296,11 +296,13 @@ export function checkAndExpandVocalRange(
     let expandedMax = false;
 
     // Ratchet rule: only expand outward
-    if (roundedHz < currentMinHz) {
+    // Solo cuenta como expansión si cambia la nota (no unos pocos Hz dentro de la misma nota)
+    const sungNoteName = hzToNoteName(roundedHz).fullName;
+    if (roundedHz < currentMinHz && sungNoteName !== hzToNoteName(currentMinHz).fullName) {
       expandedMin = true;
       currentMinHz = roundedHz;
     }
-    if (roundedHz > currentMaxHz) {
+    if (roundedHz > currentMaxHz && sungNoteName !== hzToNoteName(currentMaxHz).fullName) {
       expandedMax = true;
       currentMaxHz = roundedHz;
     }
@@ -312,7 +314,13 @@ export function checkAndExpandVocalRange(
     const minNoteInfo = hzToNoteName(currentMinHz);
     const maxNoteInfo = hzToNoteName(currentMaxHz);
     const octavesNum = parseFloat((Math.log2(currentMaxHz / currentMinHz)).toFixed(1));
-    const gender = currentRange.gender === 'femenino' ? 'female' : 'male';
+    // Rangos guardados antes de incluir el género: usar el género del perfil si existe
+    let rangeGender = currentRange.gender;
+    if (!rangeGender) {
+      const storedGender = localStorage.getItem('laclave_voice_gender');
+      if (storedGender === 'masculino' || storedGender === 'femenino') rangeGender = storedGender;
+    }
+    const gender = rangeGender === 'femenino' ? 'female' : 'male';
     const classificationObj = classifyVoice(currentMinHz, currentMaxHz, gender);
 
     const updatedRange: VocalRangeData = {
@@ -321,7 +329,7 @@ export function checkAndExpandVocalRange(
       noteMin: minNoteInfo.fullName,
       noteMax: maxNoteInfo.fullName,
       classification: classificationObj.classification,
-      gender: currentRange.gender
+      gender: rangeGender
     };
 
     localStorage.setItem(VOCAL_RANGE_SAVED_KEY, JSON.stringify(updatedRange));

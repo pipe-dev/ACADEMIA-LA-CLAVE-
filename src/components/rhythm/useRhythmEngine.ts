@@ -31,6 +31,12 @@ interface JumpProgress {
 const LOOKAHEAD_MS = 25;
 const JUMP_DURATION_MS = 520;
 
+// Retraso entre que el audio se programa y se oye (alto con audífonos Bluetooth). 0 si el navegador no lo informa.
+function getOutputLatencyMs(ctx: AudioContext | null | undefined): number {
+  const seconds = ctx ? ctx.outputLatency || ctx.baseLatency || 0 : 0;
+  return Number.isFinite(seconds) ? Math.min(400, Math.max(0, seconds * 1000)) : 0;
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -307,6 +313,7 @@ export function useRhythmEngine({
   const currentBeatRef = useRef(0);
   const exerciseStartTimeRef = useRef(0);
   const playPhaseStartTimeRef = useRef(0);
+  const tickBeatRef = useRef<() => void>(() => {});
   const metronomeTimerRef = useRef<NodeJS.Timeout | null>(null);
   const guideScheduleTimersRef = useRef<NodeJS.Timeout[]>([]);
   const finishTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -440,9 +447,20 @@ export function useRhythmEngine({
 
     const tickBeat = () => {
       if (!isRunningRef.current) return;
+      if (phaseRef.current === 'playing') {
+        // Tras un bloqueo del navegador, saltar los pulsos atrasados en vez de tocarlos en ráfaga
+        const elapsedBeats = (performance.now() - exerciseStartTimeRef.current) / beatMs;
+        if (elapsedBeats - currentBeatRef.current > 1) {
+          currentBeatRef.current = Math.ceil(elapsedBeats);
+        }
+      }
       const beat = currentBeatRef.current;
       const targetPerfTime = exerciseStartTimeRef.current + beat * beatMs;
       const remainingMs = Math.max(0, targetPerfTime - performance.now());
+      if (phaseRef.current === 'playing' && remainingMs > LOOKAHEAD_MS + 20) {
+        metronomeTimerRef.current = setTimeout(tickBeat, remainingMs - LOOKAHEAD_MS);
+        return;
+      }
       const ctx = voicePlayback.getAudioContext();
       const scheduledCtxTime =
         ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= 45
@@ -465,6 +483,7 @@ export function useRhythmEngine({
       metronomeTimerRef.current = setTimeout(tickBeat, delay);
     };
 
+    tickBeatRef.current = tickBeat;
     tickBeat();
   }, [ballControls, beatMs, pattern, patternBars, triggerBallJump]);
 
@@ -529,6 +548,33 @@ export function useRhythmEngine({
     };
   }, [autoStart, startExercise]);
 
+  // Con la app en segundo plano el navegador congela los timers y al volver sonarían todos juntos.
+  // Jugando: el metrónomo calla mientras no se ve y sigue en su misma rejilla. En la guía: se repite completa.
+  useEffect(() => {
+    let interrupted: 'guide' | 'playing' | null = null;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!isRunningRef.current) return;
+        if (metronomeTimerRef.current) clearTimeout(metronomeTimerRef.current);
+        if (phaseRef.current === 'playing') {
+          interrupted = 'playing';
+        } else if (phaseRef.current === 'guide') {
+          interrupted = 'guide';
+          guideScheduleTimersRef.current.forEach(clearTimeout);
+          guideScheduleTimersRef.current = [];
+        }
+        return;
+      }
+      const resume = interrupted;
+      interrupted = null;
+      if (!resume || !isRunningRef.current) return;
+      if (resume === 'guide') startExercise();
+      else tickBeatRef.current();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [startExercise]);
+
   const handleTap = useCallback(
     (instrument: 'kick' | 'clap') => {
       if (phaseRef.current !== 'playing' || !isRunningRef.current) return;
@@ -543,7 +589,9 @@ export function useRhythmEngine({
       }
 
       const now = performance.now();
-      const tapTime = now - playPhaseStartTimeRef.current;
+      // El alumno sigue el pulso que oye, que llega más tarde que el programado: se descuenta ese retraso
+      const latencyMs = getOutputLatencyMs(voicePlayback.getAudioContext());
+      const tapTime = now - playPhaseStartTimeRef.current - latencyMs;
 
       const currentTapIndex = userTapsRef.current.length;
       const expectedHit = pattern[currentTapIndex];

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminAuth, getCorsHeaders } from '@/lib/adminAuth';
 import { userDb, computeUserEffectiveStatus, DuplicateEmailError } from '@/lib/userDb';
 import { sanitizeString, sanitizeEmail, sanitizeAccessKey } from '@/lib/securityService';
-import { LEVEL_TIERS, MAX_APP_LEVEL, calculateLevelFromXP, getLevelTitle } from '@/utils/levelHelper';
+import { LEVEL_TIERS, MAX_APP_LEVEL, calculateLevelFromXP, getLevelTitle, getLifetimeXp } from '@/utils/levelHelper';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -45,8 +45,13 @@ function buildSynchronizedProgressData(
       ? parsed.userStats
       : {};
 
+  // La app recalcula el nivel con xp + xpSpent: si el admin fija otro nivel, lo gastado deja de contar
+  const keepsSpent =
+    calculateLevelFromXP(getLifetimeXp({ xp: nextXp, xpSpent: existingStats.xpSpent })).level === nextLevel;
+
   parsed.userStats = {
     ...existingStats,
+    xpSpent: keepsSpent ? existingStats.xpSpent ?? 0 : 0,
     xp: nextXp,
     level: nextLevel,
     maxXP: tier.nextLevelXP,

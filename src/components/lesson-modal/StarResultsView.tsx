@@ -7,6 +7,9 @@ import { Star, Sparkles, Zap, Trophy, AlertTriangle, RotateCcw } from 'lucide-re
 
 interface StarResultsViewProps {
   quizScore: number;
+  correctCount: number;
+  totalQuestions: number;
+  isReview?: boolean;
   isExamNode: boolean;
   isUnit2Exam: boolean;
   isUnit3Exam: boolean;
@@ -22,6 +25,9 @@ interface StarResultsViewProps {
 
 export const StarResultsView: React.FC<StarResultsViewProps> = ({
   quizScore,
+  correctCount,
+  totalQuestions,
+  isReview = false,
   isExamNode,
   isUnit2Exam,
   isUnit3Exam,
@@ -219,8 +225,8 @@ export const StarResultsView: React.FC<StarResultsViewProps> = ({
     if (quizScore === 4) return '¡Desempeño Triunfal!';
     if (quizScore === 3) return '¡Muy Buen Trabajo!';
     if (quizScore === 2) return '¡Buen Trabajo!';
-    if (totalWipeout) return '¡0 de 4! Derrota Total';
-    return 'Debes Repetir el Quiz';
+    if (totalWipeout && correctCount === 0) return `¡0 de ${totalQuestions}! Derrota Total`;
+    return isExamNode ? 'Debes Repetir el Examen' : 'Debes Repetir el Quiz';
   };
 
   const getResultsDescription = () => {
@@ -242,18 +248,23 @@ export const StarResultsView: React.FC<StarResultsViewProps> = ({
       return '¡Excelente! Dominaste el anclaje intercostal y la resistencia pulmonar con técnica perfecta.';
     }
     if (quizScore === 4) {
-      return '¡Excelente! Respondiste correctamente las 4 preguntas del Quiz con puntuación perfecta.';
+      return correctCount >= totalQuestions
+        ? `¡Excelente! Respondiste correctamente las ${totalQuestions} preguntas con puntuación perfecta.`
+        : `¡Excelente! Obtuviste ${correctCount} de ${totalQuestions} respuestas correctas.`;
     }
     if (quizScore === 3) {
-      return 'Obtuviste 3 de 4 respuestas correctas. ¡Muy gran avance!';
+      return `Obtuviste ${correctCount} de ${totalQuestions} respuestas correctas. ¡Muy gran avance!`;
     }
     if (quizScore === 2) {
-      return 'Obtuviste 2 de 4 respuestas correctas. ¡Aprobaste la lección!';
+      return `Obtuviste ${correctCount} de ${totalQuestions} respuestas correctas. ¡Aprobaste ${isExamNode ? 'el examen' : 'la lección'}!`;
+    }
+    if (isExamNode) {
+      return `Obtuviste ${correctCount} de ${totalQuestions} respuestas correctas y necesitas al menos 4. Repasa las clases del módulo e inténtalo de nuevo.`;
     }
     if (totalWipeout) {
       return '¡Te quitaron hasta la última estrella porque no acertaste ninguna! Repasa el video e inténtalo de nuevo.';
     }
-    return 'Obtuviste 1 de 4 respuestas correctas. Repasa el video e inténtalo de nuevo.';
+    return `Obtuviste ${correctCount} de ${totalQuestions} respuestas correctas. Repasa el video e inténtalo de nuevo.`;
   };
 
   return (
@@ -422,7 +433,11 @@ export const StarResultsView: React.FC<StarResultsViewProps> = ({
       {quizScore >= 2 ? (
         <div className="inline-flex items-center gap-2 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-4 py-2 rounded-full text-xs font-black shadow-xs">
           <Trophy className="w-4 h-4 text-amber-500" />
-          <span>+{node.xpReward || (quizScore === 4 ? 30 : quizScore === 3 ? 25 : 20)} XP Recompensados</span>
+          <span>
+            {isReview
+              ? 'Repaso completado'
+              : `+${node.xpReward || (quizScore === 4 ? 30 : quizScore === 3 ? 25 : 20)} XP Recompensados`}
+          </span>
         </div>
       ) : (
         <div className="inline-flex items-center gap-2 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 px-4 py-2 rounded-full text-xs font-black">

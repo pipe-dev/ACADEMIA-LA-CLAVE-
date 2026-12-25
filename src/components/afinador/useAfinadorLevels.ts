@@ -14,6 +14,27 @@ import { NoteInfo, voicePlayback, getOctaveIndicator, VOCAL_AUDIO_LIMITS } from 
 import { audioService } from '../../utils/audioService';
 import { emitStreakEligibleAction } from '../../utils/streakPrompt';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
+import { LOCAL_PROGRESS_HYDRATED_EVENT } from '../../utils/accountStorage';
+
+function loadStoredTunerProgress(): ProgressState {
+  const fallback: ProgressState = { Calentamiento: {}, Fácil: {}, Medio: {}, Difícil: {}, Maestro: {} };
+  try {
+    const saved = localStorage.getItem('laclave_tuner_progress_v2');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          Calentamiento: parsed['Calentamiento'] || {},
+          Fácil: parsed['Fácil'] || {},
+          Medio: parsed['Medio'] || {},
+          Difícil: parsed['Difícil'] || {},
+          Maestro: parsed['Maestro'] || {}
+        };
+      }
+    }
+  } catch {}
+  return fallback;
+}
 
 interface UseAfinadorLevelsParams {
   userNotePool: NoteInfo[];
@@ -71,25 +92,20 @@ export function useAfinadorLevels({
     };
   }, [clearLevelTimers]);
 
-  const [levelProgress, setLevelProgress] = useState<ProgressState>(() => {
-    const fallback: ProgressState = { Calentamiento: {}, Fácil: {}, Medio: {}, Difícil: {}, Maestro: {} };
-    try {
-      const saved = localStorage.getItem('laclave_tuner_progress_v2');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') {
-          return {
-            Calentamiento: parsed['Calentamiento'] || {},
-            Fácil: parsed['Fácil'] || {},
-            Medio: parsed['Medio'] || {},
-            Difícil: parsed['Difícil'] || {},
-            Maestro: parsed['Maestro'] || {}
-          };
-        }
-      }
-    } catch {}
-    return fallback;
-  });
+  const [levelProgress, setLevelProgress] = useState<ProgressState>(loadStoredTunerProgress);
+
+  // La sincronización con la nube puede restaurar el progreso después de montar la vista
+  useEffect(() => {
+    const handleHydrated = () => setLevelProgress(loadStoredTunerProgress());
+    window.addEventListener(LOCAL_PROGRESS_HYDRATED_EVENT, handleHydrated);
+    return () => window.removeEventListener(LOCAL_PROGRESS_HYDRATED_EVENT, handleHydrated);
+  }, []);
+
+  // Dificultad del nivel en curso: las pestañas solo cambian la que se está mirando en el selector
+  const [activeDifficulty, setActiveDifficulty] = useState<Difficulty>('Fácil');
+  const activeDifficultyRef = useRef<Difficulty>('Fácil');
+  // Cada inicio de nivel (incluido "Repetir") monta una vista de ritmo nueva
+  const [levelRunId, setLevelRunId] = useState<number>(0);
 
   const challengeNotesRef = useRef(challengeNotes);
   const challengeIndexRef = useRef(challengeIndex);
@@ -107,6 +123,8 @@ export function useAfinadorLevels({
     (calculatedScore = 100) => {
       clearLevelTimers();
       onTuningStop();
+      // Nivel ganado: suspender aciertos y penalizaciones hasta iniciar otro (evita XP repetida o vidas perdidas)
+      setGracePeriod(Number.POSITIVE_INFINITY);
       emitStreakEligibleAction();
       emitQuestEvent('LEVEL_COMPLETED', 1);
 
@@ -116,8 +134,10 @@ export function useAfinadorLevels({
       setWinXp(xp);
       setIsWinModalOpen(true);
 
-      const activeDiff = selectedDifficultyRef.current;
+      const activeDiff = activeDifficultyRef.current;
       const activeLvl = currentLevelRef.current;
+      setSelectedDifficulty(activeDiff);
+      selectedDifficultyRef.current = activeDiff;
 
       setLevelProgress(prev => {
         const currentBest = prev[activeDiff]?.[activeLvl] || 0;
@@ -140,7 +160,7 @@ export function useAfinadorLevels({
         });
       }
     },
-    [clearLevelTimers, onTuningStop, onUpdateStats]
+    [clearLevelTimers, onTuningStop, setGracePeriod, onUpdateStats]
   );
 
   const handleNoteCompletedInChallenge = useCallback(() => {
@@ -196,8 +216,11 @@ export function useAfinadorLevels({
         return;
       }
       setTunerMode('niveles');
+      setLevelRunId(prev => prev + 1);
       setSelectedDifficulty(diff);
       selectedDifficultyRef.current = diff;
+      setActiveDifficulty(diff);
+      activeDifficultyRef.current = diff;
       if (diff === 'Fácil') setDifficulty('facil');
       else if (diff === 'Medio') setDifficulty('medio');
       else if (diff === 'Difícil' || diff === 'Maestro') setDifficulty('dificil');
@@ -286,7 +309,7 @@ export function useAfinadorLevels({
   );
 
   const handleNextLevel = useCallback(() => {
-    const activeDiff = selectedDifficultyRef.current;
+    const activeDiff = activeDifficultyRef.current;
     const activeLvl = currentLevelRef.current;
     const maxLvl = difficultySettings[activeDiff]?.levelCount || 12;
 
@@ -306,6 +329,9 @@ export function useAfinadorLevels({
   return {
     selectedDifficulty,
     setSelectedDifficulty,
+    activeDifficulty,
+    activeDifficultyRef,
+    levelRunId,
     currentLevel,
     setCurrentLevel,
     currentLevelRef,

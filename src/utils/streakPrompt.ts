@@ -38,8 +38,12 @@ export function getLocalCalendarDate(): string {
 
 // Fecha local de ayer YYYY-MM-DD para validar incremento real de racha
 export function getYesterdayCalendarDate(): string {
+  return getPastCalendarDate(1);
+}
+
+function getPastCalendarDate(daysAgo: number): string {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
+  d.setDate(d.getDate() - daysAgo);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -83,13 +87,13 @@ export function claimDailyStreakAtomic(currentStreak: number): {
   } catch {}
 
   const yesterday = getYesterdayCalendarDate();
-  // Si reclamó ayer, suma +1. Si perdió continuidad pero tiene Protector de Racha activo, consume 1 y preserva racha.
+  // Si reclamó ayer, suma +1. Si faltó exactamente un día y tiene Protector de Racha activo, consume 1 y preserva racha.
   if (lastClaimed === yesterday) {
     return { updated: true, newStreak: currentStreak + 1 };
   }
 
   const freezes = getStoredStreakFreezes();
-  if (lastClaimed && currentStreak > 0 && freezes > 0) {
+  if (lastClaimed === getPastCalendarDate(2) && currentStreak > 0 && freezes > 0) {
     setStoredStreakFreezes(freezes - 1);
     return { updated: true, newStreak: currentStreak + 1, freezeUsed: true };
   }

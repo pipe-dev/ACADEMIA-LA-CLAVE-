@@ -97,6 +97,12 @@ export function getLevelProgress(totalXP: number): LevelProgressDetails {
   };
 }
 
+/** XP ganado en total: saldo disponible más lo gastado en la tienda. Es la base del nivel y de las insignias de XP. */
+export function getLifetimeXp(stats: { xp?: number; xpSpent?: number }): number {
+  const safe = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0);
+  return safe(stats.xp) + safe(stats.xpSpent);
+}
+
 export function calculateLevelFromXP(totalXP: number): {
   level: number;
   levelTitle: string;

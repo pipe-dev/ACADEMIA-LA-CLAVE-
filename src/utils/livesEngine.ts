@@ -151,6 +151,7 @@ export function applyLifePurchase(
   const updatedStats: UserStats = {
     ...stats,
     xp: Math.max(0, (stats.xp ?? 0) - cost),
+    xpSpent: (stats.xpSpent ?? 0) + cost,
     lives: newLives,
     lastLifeLostAt: isFull ? null : stats.lastLifeLostAt,
     lifePurchaseCount: isFull ? 0 : purchaseCount + 1,

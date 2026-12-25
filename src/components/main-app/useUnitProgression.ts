@@ -2,12 +2,15 @@ import { useState, useEffect, useRef, useCallback, Dispatch, SetStateAction, Mut
 import { Unit, UserStats, CompletedLessonEntry, TabType } from '../../types';
 import { INITIAL_UNITS } from '../../data/academyData';
 import { evaluateBadges } from '../../utils/badgeHelper';
-import { calculateLevelFromXP } from '../../utils/levelHelper';
+import { calculateLevelFromXP, getLifetimeXp } from '../../utils/levelHelper';
 import { emitStreakEligibleAction, getTodayStr } from '../../utils/streakPrompt';
 import { queueOfflineAction } from '../../utils/offlineSync';
 import { recordDailyXpGain } from '../../utils/xpEvolutionHelper';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
+import { recordDayPracticeMinutes } from '../../utils/calendarWeekHelper';
 import { ToastItem } from '../ToastNotification';
+
+const LESSON_PRACTICE_MINUTES = 5;
 
 function mergeUnitsFromSaved(rawSaved: string | null): Unit[] {
   if (rawSaved) {
@@ -46,6 +49,7 @@ interface UseUnitProgressionParams {
   onOpenUnit1Celebration: () => void;
   onOpenUnit2Celebration: () => void;
   onOpenUnit3Celebration: () => void;
+  onOpenUnit4Celebration: () => void;
   onSetActiveTab: (tab: TabType) => void;
 }
 
@@ -57,6 +61,7 @@ export function useUnitProgression({
   onOpenUnit1Celebration,
   onOpenUnit2Celebration,
   onOpenUnit3Celebration,
+  onOpenUnit4Celebration,
   onSetActiveTab,
 }: UseUnitProgressionParams) {
   // Load persisted units. Content (titles, instructions, etc.) always comes from
@@ -95,7 +100,7 @@ export function useUnitProgression({
 
     const buildGradStats = (prev: UserStats): UserStats => {
       const newXP = prev.xp + 100;
-      const lvl = calculateLevelFromXP(newXP);
+      const lvl = calculateLevelFromXP(getLifetimeXp({ ...prev, xp: newXP }));
       const today = getTodayStr();
       const isToday = prev.lastPracticeDate === today;
       return {
@@ -131,15 +136,24 @@ export function useUnitProgression({
                               (targetUnit?.id === 3 && (targetNode?.type === 'exam' || Boolean(targetNode?.title?.toLowerCase().includes('evaluaci')))) ||
                               (targetUnit?.id === 3 && targetUnit.nodes[targetUnit.nodes.length - 1]?.id === nodeId);
 
-    if (isLastNodeOfUnit1) {
+    const isUnit4ExamNode =
+      nodeId === 'u4-node33.5' ||
+      (targetUnit?.id === 4 && (targetNode?.type === 'exam' || Boolean(targetNode?.title?.toLowerCase().includes('evaluaci'))));
+
+    // Repasar un examen ya aprobado no relanza la celebración de la unidad (la siguiente ya está desbloqueada)
+    const isFirstCompletion = targetNode?.status !== 'completed';
+    if (isFirstCompletion && isLastNodeOfUnit1) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit1Celebration();
-    } else if (isLastNodeOfUnit2) {
+    } else if (isFirstCompletion && isLastNodeOfUnit2) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit2Celebration();
-    } else if (isLastNodeOfUnit3) {
+    } else if (isFirstCompletion && isLastNodeOfUnit3) {
       setUnlockedUnitAnimationId(null);
       onOpenUnit3Celebration();
+    } else if (isUnit4ExamNode) {
+      // También en repasos: es la única puerta de vuelta al juego y a sus insignias de récord
+      onOpenUnit4Celebration();
     }
 
     if (targetNode?.status === 'completed') {
@@ -147,10 +161,7 @@ export function useUnitProgression({
       return;
     }
 
-    if (
-      nodeId === 'u4-node33.5' ||
-      (targetUnit?.id === 4 && (targetNode?.type === 'exam' || Boolean(targetNode?.title?.toLowerCase().includes('evaluaci'))))
-    ) {
+    if (isUnit4ExamNode) {
       try {
         localStorage.setItem('laclave_unit4_celebrated', 'true');
       } catch {}
@@ -212,12 +223,12 @@ export function useUnitProgression({
       vocalRangeData: UserStats['vocalRangeData'] | null
     ): { nextStats: UserStats; lvl: ReturnType<typeof calculateLevelFromXP>; newlyUnlocked: ReturnType<typeof evaluateBadges> } => {
       const newXP = prev.xp + xpReward;
-      const lvl = calculateLevelFromXP(newXP);
+      const lvl = calculateLevelFromXP(getLifetimeXp({ ...prev, xp: newXP }));
       const today = getTodayStr();
       const isToday = prev.lastPracticeDate === today;
       const updatedCount = (prev.lessonsCompleted || 0) + 1;
-      const updatedMins = (prev.practiceMinutes || 0) + 5;
-      const updatedTodayMins = (isToday ? (prev.todayPracticeMinutes || 0) : 0) + 5;
+      const updatedMins = (prev.practiceMinutes || 0) + LESSON_PRACTICE_MINUTES;
+      const updatedTodayMins = (isToday ? (prev.todayPracticeMinutes || 0) : 0) + LESSON_PRACTICE_MINUTES;
       const prevRecent = prev.recentLessons || [];
       const updatedRecent = [newLessonEntry, ...prevRecent.filter((r) => r.id !== newLessonEntry.id)].slice(0, 5);
 
@@ -264,6 +275,9 @@ export function useUnitProgression({
     userStatsRef.current = predicted.nextStats;
 
     recordDailyXpGain(xpReward, predicted.nextStats.xp);
+    // Los mismos minutos que suma la lección al total cuentan para el historial semanal y la misión de práctica
+    recordDayPracticeMinutes(LESSON_PRACTICE_MINUTES);
+    emitQuestEvent('PRACTICE_MINUTES', LESSON_PRACTICE_MINUTES);
     if (predicted.lvl.level > prevSnapshot.level) {
       addToast({
         type: 'level',

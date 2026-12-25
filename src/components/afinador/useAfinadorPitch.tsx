@@ -384,6 +384,12 @@ export function useAfinadorPitch({
             inTuneNoteStartTimeRef.current = null;
           }
 
+          // En niveles también hay que medir el sostenido; sin esto la expansión de rango solo funcionaba en Modo Libre
+          if (tunerModeRef.current === 'niveles') {
+            if (!isExactOctave) inTuneNoteStartTimeRef.current = null;
+            else if (!inTuneNoteStartTimeRef.current) inTuneNoteStartTimeRef.current = nowTime;
+          }
+
           // Passive vocal range auto-expansion check:
           // Only expand if the pitch is in the exact target octave and sustained firmly (>= 450ms)
           if (currTarget?.name && isExactOctave) {
@@ -482,8 +488,18 @@ export function useAfinadorPitch({
       setIsTuningActive(true);
       return true;
     } else {
-      setMicPermissionError(false);
-      setTuningStatusMsg('Toca para activar micrófono');
+      // Explicar por qué no arrancó el micrófono en vez de pedir otro toque que fallará igual
+      const micError = audioService.lastMicError;
+      setMicPermissionError(micError === 'denied');
+      setTuningStatusMsg(
+        micError === 'denied'
+          ? 'Permiso de micrófono denegado: actívalo en tu navegador'
+          : micError === 'device_busy'
+          ? 'Micrófono ocupado por otra app'
+          : micError === 'unsupported'
+          ? 'No se detectó ningún micrófono'
+          : 'Toca para activar micrófono'
+      );
       return false;
     }
   }, [userLives, isTuningActive, onOpenRecoveryExam]);

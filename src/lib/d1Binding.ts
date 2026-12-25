@@ -11,6 +11,12 @@ export interface D1DatabaseLike {
     first<T = any>(): Promise<T | null>;
     run(): Promise<{ success: boolean; meta: any }>;
   };
+  batch?(statements: any[]): Promise<{ results?: any[] }[]>;
+}
+
+export interface D1Statement {
+  sql: string;
+  params?: any[];
 }
 
 export function getD1EnvVar(key: string): string | undefined {
@@ -113,6 +119,50 @@ export function getNativeD1(): D1DatabaseLike | null {
   }
 
   return null;
+}
+
+/**
+ * Ejecuta varias sentencias en una sola transacción de D1: si una falla, no se aplica ninguna.
+ */
+export async function executeD1Batch(statements: D1Statement[]): Promise<void> {
+  if (statements.length === 0) return;
+
+  const nativeDb = getNativeD1();
+  if (nativeDb) {
+    if (typeof nativeDb.batch !== 'function') {
+      throw new Error('El binding de D1 no admite transacciones (batch).');
+    }
+    await nativeDb.batch(
+      statements.map(({ sql, params = [] }) => {
+        const stmt = nativeDb.prepare(sql);
+        return params.length > 0 ? stmt.bind(...params) : stmt;
+      })
+    );
+    return;
+  }
+
+  const accountId = getD1EnvVar('CLOUDFLARE_D1_ACCOUNT_ID');
+  const databaseId = getD1EnvVar('CLOUDFLARE_D1_DATABASE_ID');
+  const apiToken = getD1EnvVar('CLOUDFLARE_D1_API_TOKEN');
+  if (!accountId || !databaseId || !apiToken) {
+    throw new Error('No se encontro binding nativo de D1 ni credenciales REST configuradas.');
+  }
+
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batch: statements.map(({ sql, params = [] }) => ({ sql, params })) }),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Cloudflare D1 batch failed (${response.status}): ${await response.text()}`);
+  }
+  const json = await response.json();
+  if (!json.success) {
+    throw new Error(`Cloudflare D1 error: ${JSON.stringify(json.errors)}`);
+  }
 }
 
 /**

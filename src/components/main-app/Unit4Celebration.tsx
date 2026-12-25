@@ -5,7 +5,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Volume2, VolumeX, X } from 'lucide-react';
 import { Unit4SkyCelebration } from '../Unit4SkyCelebration';
 import { Unit4Game } from '../Unit4Game';
 import {
@@ -49,6 +49,14 @@ export const Unit4Celebration: React.FC<Unit4CelebrationProps> = ({ onExit }) =>
         ) : (
           <Volume2 className="h-5 w-5" />
         )}
+      </button>
+      <button
+        type="button"
+        onClick={onExit}
+        aria-label="Cerrar"
+        className="fixed top-4 right-4 z-[300] flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 border border-rose-200 text-rose-500 shadow-lg cursor-pointer transition-transform active:scale-90"
+      >
+        <X className="h-5 w-5" />
       </button>
     </>
   );

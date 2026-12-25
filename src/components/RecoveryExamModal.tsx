@@ -14,6 +14,7 @@ import {
 import { VOCAL_THEORY_QUESTIONS, TheoryQuestion } from '../data/academyData';
 import { TunerPitchChallengeView } from './TunerPitchChallengeView';
 import { TunerRhythmView } from './TunerRhythmView';
+import { ExitConfirmModal } from './lesson-modal/ExitConfirmModal';
 import {
   X,
   Heart,
@@ -151,6 +152,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
 }) => {
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
+  const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
 
   // 7-Step Plan: afinación, pregunta, ritmo, pregunta, afinación, pregunta, ritmo
@@ -264,11 +266,33 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
     onClose();
   };
 
+  // Sin pasos superados no hay nada que perder; con avance o vida sin reclamar se confirma antes de salir
+  const handleAttemptClose = () => {
+    if (completedSteps.size === 0) {
+      onClose();
+      return;
+    }
+    audioService.playClickSound();
+    setShowExitConfirm(true);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fadeIn overflow-y-auto cursor-pointer"
-      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fadeIn overflow-y-auto"
     >
+      <ExitConfirmModal
+        isOpen={showExitConfirm}
+        onContinuePracticing={() => setShowExitConfirm(false)}
+        onConfirmExit={onClose}
+        title={isCompleted ? '¿Salir sin tu vida?' : '¿Salir del examen?'}
+        description={
+          isCompleted
+            ? 'Completaste el examen, pero aún no reclamas tu vida. Si sales ahora la perderás.'
+            : 'Si sales ahora perderás los pasos superados y tendrás que empezar de nuevo para recuperar la vida.'
+        }
+        continueLabel={isCompleted ? 'Volver y reclamarla' : 'Seguir con el examen'}
+        exitLabel="Salir"
+      />
       <div
         className={`rounded-3xl p-4 sm:p-6 max-w-lg w-full space-y-3.5 shadow-2xl relative border transition-all max-h-[96vh] overflow-y-auto cursor-default ${
           zenMode
@@ -279,7 +303,7 @@ export const RecoveryExamModal: React.FC<RecoveryExamModalProps> = ({
       >
         {/* Close Button */}
         <button
-          onClick={onClose}
+          onClick={handleAttemptClose}
           className={`absolute top-4 right-4 w-11 h-11 flex items-center justify-center rounded-full shadow-xs cursor-pointer active:scale-90 transition-transform z-20 ${
             zenMode
               ? 'bg-[#26292f] border border-[#2e3138] text-rose-400'

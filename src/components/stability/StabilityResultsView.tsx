@@ -28,7 +28,11 @@ export const StabilityResultsView: React.FC<StabilityResultsViewProps> = ({
   const isAdvanced = finalScore >= 6.0 && finalScore < 8.5;
   const isIntermediate = finalScore >= 3.0 && finalScore < 6.0;
 
-  const feedbackText = isMaster
+  const noXpEarned = earnedXp <= 0;
+
+  const feedbackText = noXpEarned
+    ? 'Casi no detectamos la nota afinada. Escucha la referencia, acércate al micrófono y sosténla al menos 1 segundo.'
+    : isMaster
     ? '¡Columna de aire impecable! Tu soporte diafragmático mantuvo la afinación fija con precisión de conservatorio.'
     : isAdvanced
     ? '¡Gran estabilidad vocal! Afinación consistente y afinada, con mínimas micro-oscilaciones naturales.'
@@ -59,7 +63,7 @@ export const StabilityResultsView: React.FC<StabilityResultsViewProps> = ({
         </div>
 
         <h4 className="font-heading font-black text-xl text-white">
-          {isMaster ? '¡Estabilidad Maestra Conquistada!' : '¡Desafío Completado!'}
+          {noXpEarned ? 'Inténtalo de Nuevo' : isMaster ? '¡Estabilidad Maestra Conquistada!' : '¡Desafío Completado!'}
         </h4>
 
         <p className="text-xs text-white/90 font-medium max-w-xs mx-auto">
@@ -100,7 +104,7 @@ export const StabilityResultsView: React.FC<StabilityResultsViewProps> = ({
             +{earnedXp} XP
           </span>
           <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
-            Agregada a tu progreso
+            {noXpEarned ? 'Sostén la nota 1 s o más' : 'Agregada a tu progreso'}
           </span>
         </div>
       </div>

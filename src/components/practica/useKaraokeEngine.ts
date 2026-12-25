@@ -91,6 +91,7 @@ export function useKaraokeEngine({
     isDetecting,
     start: rawStartPitchDetection,
     stop: stopPitchDetection,
+    pause: pausePitchDetection,
     audioBlobUrl,
     clearAudio
   } = usePitchDetection();
@@ -118,6 +119,12 @@ export function useKaraokeEngine({
   const failedVideosRef = useRef<Set<string>>(new Set());
   const audioPlaybackRef = useRef<HTMLAudioElement | null>(null);
   const hasCompletedRef = useRef<boolean>(false);
+  // ¿El micrófono llegó a funcionar en esta canción? Si no, no se descuenta vida
+  const micUsedRef = useRef<boolean>(false);
+  const [micWasUsed, setMicWasUsed] = useState<boolean>(true);
+  useEffect(() => {
+    if (isDetecting) micUsedRef.current = true;
+  }, [isDetecting]);
   // Boost de la grabación cantada (+5 dB ≈ x1.78) vía grafo Web Audio:
   // se conecta UNA sola vez al elemento <audio> cuando suena la voz
   const recordingBoostRef = useRef<{ ctx: AudioContext; gain: GainNode; el: HTMLAudioElement } | null>(null);
@@ -235,9 +242,10 @@ export function useKaraokeEngine({
     const finalScore = scoring.scoreRef.current;
     const stars = scoring.calculateStars(finalScore);
 
+    setMicWasUsed(micUsedRef.current);
     if (!isCourtesySongActive && !isPlaybackMode) {
       if (stars <= 2) {
-        if (onLoseLife) onLoseLife('karaoke');
+        if (onLoseLife && micUsedRef.current) onLoseLife('karaoke');
       } else if (stars === 5) {
         if (onGainLife) onGainLife();
       }
@@ -329,7 +337,8 @@ export function useKaraokeEngine({
   // ─── Acumulador de Minutos de Práctica Real en Karaoke ───
   const practiceSecondsAccumRef = useRef<number>(0);
   useEffect(() => {
-    if (!isPlaying) return;
+    // Escuchar la propia grabación no cuenta como minutos de práctica
+    if (!isPlaying || isPlaybackMode) return;
     const interval = setInterval(() => {
       practiceSecondsAccumRef.current += 1;
       if (practiceSecondsAccumRef.current >= 60) {
@@ -344,7 +353,7 @@ export function useKaraokeEngine({
         practiceSecondsAccumRef.current = 0;
       }
     };
-  }, [isPlaying]);
+  }, [isPlaying, isPlaybackMode]);
 
   useEffect(() => {
     if (!useYtFallback && vocalRemover.isReady) {
@@ -461,20 +470,16 @@ export function useKaraokeEngine({
       } catch {}
     }
 
-    if (recordingBoostRef.current) {
-      try {
-        recordingBoostRef.current.gain.disconnect();
-      } catch {}
-      recordingBoostRef.current = null;
-    }
+    // Pausar la grabación sin destruir su grafo: un <audio> solo admite un MediaElementSource
     if (audioPlaybackRef.current) {
       try {
         audioPlaybackRef.current.pause?.();
       } catch {}
     }
 
+    // Suelta el micrófono pero conserva lo grabado: al reanudar se sigue en la misma grabación
     try {
-      stopPitchDetection();
+      pausePitchDetection();
     } catch {}
 
     setIsPlaying(false);
@@ -484,7 +489,7 @@ export function useKaraokeEngine({
         navigator.mediaSession.playbackState = 'paused';
       } catch {}
     }
-  }, [vocalRemover, stopPitchDetection]);
+  }, [vocalRemover, pausePitchDetection]);
 
   // Pausar inmediatamente cuando el usuario se sale de la app, bloquea la pantalla o cambia de pestaña (igual que en AcademiaView)
   useEffect(() => {
@@ -529,18 +534,25 @@ export function useKaraokeEngine({
       return;
     }
 
+    // Canción ya evaluada: ▶ reabre los resultados en vez de reanudar la pista y cerrarla otra vez
+    if (hasCompletedRef.current) {
+      setIsFinished(true);
+      return;
+    }
+
     if (!useYtFallback) {
       if (vocalRemover.isPlaying) {
         pausePlayback();
       } else {
         if (isMicEnabled && !isDetecting && !isPlaybackMode) {
-          await startPitchDetection(
+          const micStarted = await startPitchDetection(
             null,
             vocalRemover.getTrackOutputGain?.(),
             audioService.isUsingHeadphones(),
             true,
             vocalRemover.getBackingRms
-          ).catch(() => {});
+          ).catch(() => false);
+          if (!micStarted) setIsMicEnabled(false);
         }
         await vocalRemover.ensureContextActive?.();
         const started = await vocalRemover.play();
@@ -585,7 +597,7 @@ export function useKaraokeEngine({
   const toggleMic = useCallback(async () => {
     audioService.playClickSound();
     if (isDetecting && isMicEnabled) {
-      stopPitchDetection();
+      pausePitchDetection();
       setIsMicEnabled(false);
       vocalRemover.setMasterVolume(volume);
       if (typeof window !== 'undefined') {
@@ -617,12 +629,13 @@ export function useKaraokeEngine({
         await vocalRemover.play();
       }
     }
-  }, [isDetecting, isMicEnabled, isPlaying, startPitchDetection, stopPitchDetection, vocalRemover, volume]);
+  }, [isDetecting, isMicEnabled, isPlaying, startPitchDetection, pausePitchDetection, vocalRemover, volume]);
 
   const handlePlayRecording = useCallback(() => {
     audioService.playClickSound();
     setIsPlaybackMode(true);
-    hasCompletedRef.current = false;
+    // La canción ya está evaluada: hasCompletedRef sigue en true para que escuchar la grabación
+    // (o tocar ▶ después) no vuelva a cerrarla ni a aplicar vidas, contadores o historial
     setIsFinished(false);
 
     // Pausar la pista en vivo para evitar duplicar el audio con la grabación
@@ -634,12 +647,7 @@ export function useKaraokeEngine({
 
     setIsPlaying(true);
     requestWakeLock();
-    if (recordingBoostRef.current) {
-      try {
-        recordingBoostRef.current.gain.disconnect();
-      } catch {}
-      recordingBoostRef.current = null;
-    }
+    // El grafo del boost se crea una sola vez por elemento <audio>: recrearlo deja muda la segunda escucha
     if (audioPlaybackRef.current) {
       ensureRecordingBoost();
       audioPlaybackRef.current.currentTime = 0;
@@ -647,21 +655,31 @@ export function useKaraokeEngine({
     }
   }, [ensureRecordingBoost, requestWakeLock, useYtFallback, vocalRemover]);
 
+  // Fin de la escucha de la grabación: vuelven los resultados de la canción ya evaluada
+  const handleRecordingEnded = useCallback(() => {
+    setIsPlaying(false);
+    setIsPlaybackMode(false);
+    releaseWakeLock();
+    if (hasCompletedRef.current) {
+      setIsFinished(true);
+    }
+  }, [releaseWakeLock]);
+
   const handleReplaySong = useCallback(async () => {
     setIsPlaybackMode(false);
-    if (recordingBoostRef.current) {
-      try {
-        recordingBoostRef.current.gain.disconnect();
-      } catch {}
-      recordingBoostRef.current = null;
-    }
     if (audioPlaybackRef.current) {
       try {
         audioPlaybackRef.current.pause();
         audioPlaybackRef.current.currentTime = 0;
       } catch {}
     }
+    // Rebobinar antes de reabrir la canción: si terminó por el evento 'ended', vocalRemover.isFinished
+    // seguiría en true y el efecto de fin la cerraría al instante con puntaje 0 (vida perdida)
+    if (!useYtFallback && vocalRemover.isReady) {
+      vocalRemover.setTime(0);
+    }
     hasCompletedRef.current = false;
+    micUsedRef.current = isDetecting;
     setIsFinished(false);
     scoring.resetScoring();
     setCurrentTime(0);
@@ -674,13 +692,15 @@ export function useKaraokeEngine({
     }
 
     if (!isDetecting) {
-      await startPitchDetection(
+      const micStarted = await startPitchDetection(
         null,
         vocalRemover.getTrackOutputGain?.(),
         audioService.isUsingHeadphones(),
         true,
         vocalRemover.getBackingRms
-      ).catch(() => {});
+      ).catch(() => false);
+      // Si el micrófono no arrancó, la interfaz no debe mostrarlo como activo
+      if (!micStarted) setIsMicEnabled(false);
     }
 
     if (!useYtFallback && vocalRemover.isReady) {
@@ -698,6 +718,8 @@ export function useKaraokeEngine({
 
   const resetKaraokeSession = useCallback(() => {
     setIsPlaying(false);
+    // Salir mientras suena la grabación no debe dejar la siguiente canción sin micrófono ni vidas
+    setIsPlaybackMode(false);
     vocalRemover.destroy();
     if (playerRef.current) {
       try {
@@ -730,6 +752,7 @@ export function useKaraokeEngine({
     clearAudio();
     scoring.resetScoring();
     hasCompletedRef.current = false;
+    micUsedRef.current = false;
     setIsFinished(false);
     setAutoplayBlocked(false);
     setUseYtFallback(false);
@@ -766,6 +789,7 @@ export function useKaraokeEngine({
     handleHitUpdate: scoring.handleHitUpdate,
     isFinished,
     setIsFinished,
+    micWasUsed,
     isMicEnabled,
     setIsMicEnabled,
     isPlaybackMode,
@@ -788,6 +812,7 @@ export function useKaraokeEngine({
     toggleMic,
     handleSongCompleted,
     handlePlayRecording,
+    handleRecordingEnded,
     handleReplaySong,
     resetKaraokeSession,
     handlePlayerReady,

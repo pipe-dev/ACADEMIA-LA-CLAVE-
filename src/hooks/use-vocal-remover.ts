@@ -159,6 +159,8 @@ export function useVocalRemover(initialVideoId?: string) {
       try {
         oldAudio.pause();
         oldAudio.removeAttribute('src');
+        // Sin load() el navegador sigue descargando la canción anterior
+        oldAudio.load();
       } catch {}
     }
 
@@ -285,19 +287,22 @@ export function useVocalRemover(initialVideoId?: string) {
     wantsAutoPlayRef.current = autoPlay;
 
     try {
-      let resolvedToken = streamToken;
-      if (!resolvedToken) {
+      const fetchStreamToken = async (): Promise<string | undefined> => {
         try {
           const tokRes = await fetch(`/api/yt-audio?videoId=${encodeURIComponent(vid)}&mode=token`, {
             cache: 'no-store',
           });
           if (tokRes.ok) {
             const tokData = await tokRes.json().catch(() => null);
-            if (tokData?.token) {
-              resolvedToken = String(tokData.token);
-            }
+            if (tokData?.token) return String(tokData.token);
           }
         } catch {}
+        return undefined;
+      };
+
+      let resolvedToken = streamToken;
+      if (!resolvedToken) {
+        resolvedToken = await fetchStreamToken();
       }
 
       if (loadSeqRef.current !== currentLoadSeq) {
@@ -662,7 +667,15 @@ export function useVocalRemover(initialVideoId?: string) {
       let retryCount = 0;
       let finishWait: ((ok: boolean) => void) | null = null;
 
-      audio.addEventListener('error', () => {
+      // Segundo al que volver si la transmisión se corta a mitad de la canción
+      let resumeAt = 0;
+      audio.addEventListener('loadedmetadata', () => {
+        if (audioRef.current !== audio || resumeAt <= 0) return;
+        audio.currentTime = resumeAt;
+        resumeAt = 0;
+      });
+
+      audio.addEventListener('error', async () => {
         if (audioRef.current !== audio) return;
         const mediaErr = audio.error;
         console.warn('Aviso en elemento Audio Web Audio:', {
@@ -673,8 +686,13 @@ export function useVocalRemover(initialVideoId?: string) {
         if (retryCount < 2) {
           retryCount++;
           console.info(`[Audio DSP] Reintentando transmisión directa (${retryCount}/2)...`);
+          const attempt = retryCount;
+          resumeAt = Math.max(resumeAt, audio.currentTime || 0);
+          // El token dura 15 min: reintentar con el mismo fallaría siempre si ya venció
+          resolvedToken = (await fetchStreamToken()) || resolvedToken;
+          if (audioRef.current !== audio) return;
           const tokenParam = resolvedToken ? `&st=${encodeURIComponent(resolvedToken)}` : '';
-          audio.src = `/api/yt-audio?videoId=${vid}${tokenParam}&retry=${retryCount}&t=${Date.now()}`;
+          audio.src = `/api/yt-audio?videoId=${vid}${tokenParam}&retry=${attempt}&t=${Date.now()}`;
           audio.load();
           if (!isUserPausedRef.current) {
             audio.play().catch(() => {});
@@ -698,6 +716,11 @@ export function useVocalRemover(initialVideoId?: string) {
           if (timeoutId) clearTimeout(timeoutId);
           finishWait = null;
           cleanup();
+          // Carga obsoleta (el usuario salió o eligió otra canción): no tocar el estado de la nueva
+          if (loadSeqRef.current !== currentLoadSeq) {
+            resolve(false);
+            return;
+          }
           if (ok) {
             if (audio.duration && !isNaN(audio.duration) && Number.isFinite(audio.duration)) {
               setDuration(audio.duration);
@@ -730,8 +753,8 @@ export function useVocalRemover(initialVideoId?: string) {
           return;
         }
 
-        // Timeout de seguridad de 8s para no bloquear en conexiones lentas
-        timeoutId = setTimeout(() => finish(false), 8000);
+        // Tope de espera: al vencer, la vista avisa y vuelve al catálogo, así que se da margen a conexiones lentas
+        timeoutId = setTimeout(() => finish(false), 20000);
       });
 
       if (autoPlay && loadedOk) {

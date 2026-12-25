@@ -10,6 +10,7 @@ interface KaraokeResultsModalProps {
   score: number;
   maxCombo: number;
   isCourtesySongActive: boolean;
+  micWasUsed?: boolean;
   userLives: number;
   audioBlobUrl: string | null;
   onPlayRecording: () => void;
@@ -26,6 +27,7 @@ export const KaraokeResultsModal: React.FC<KaraokeResultsModalProps> = ({
   score,
   maxCombo,
   isCourtesySongActive,
+  micWasUsed = true,
   userLives,
   audioBlobUrl,
   onPlayRecording,
@@ -104,6 +106,10 @@ export const KaraokeResultsModal: React.FC<KaraokeResultsModalProps> = ({
             {isCourtesySongActive ? (
               <div className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-bold text-center">
                 <span>Canción de cortesía finalizada (No otorga vidas)</span>
+              </div>
+            ) : earnedStars <= 2 && !micWasUsed ? (
+              <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold text-center">
+                <span>Sin micrófono no pudimos evaluarte • No pierdes vidas</span>
               </div>
             ) : earnedStars <= 2 ? (
               <div className="p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-2">

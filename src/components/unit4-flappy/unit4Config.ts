@@ -29,7 +29,7 @@ export const PIPE_CAP_W = (h: number) => PIPE_BODY_W(h) * 1.2;
 export const PIPE_CAP_H = (h: number) => h * 0.045;
 
 // ---- Meta de nivel: pedestal con trofeo (se choca ahí) ----
-export const MILESTONE_SCORE = 5;
+export const MILESTONE_SCORE = 30;
 export const PEDESTAL_W = (h: number) => h * 0.16;
 export const PEDESTAL_H = (h: number) => h * 0.6; // tubería alta con boca abierta arriba
 

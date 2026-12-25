@@ -61,6 +61,19 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   const hasFinishedVideoRef = useRef<boolean>(false);
   const lastProgressTimeRef = useRef<number>(0);
   const actionTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Lección terminada cuyo guardado espera la animación final: se entrega aunque el alumno salga antes
+  const pendingCompletionRef = useRef<{ nodeId: string; xpReward: number } | null>(null);
+  const onCompleteNodeRef = useRef(onCompleteNode);
+  useEffect(() => {
+    onCompleteNodeRef.current = onCompleteNode;
+  }, [onCompleteNode]);
+
+  const flushPendingCompletion = useCallback(() => {
+    const pending = pendingCompletionRef.current;
+    if (!pending) return;
+    pendingCompletionRef.current = null;
+    onCompleteNodeRef.current(pending.nodeId, pending.xpReward);
+  }, []);
 
   const scheduleActionTimer = useCallback((fn: () => void, ms: number) => {
     const id = setTimeout(() => {
@@ -135,14 +148,15 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         }, 1200);
       } else {
         userRequestedPlayRef.current = false;
+        pendingCompletionRef.current = { nodeId: node.id, xpReward: node.xpReward };
         scheduleActionTimer(() => {
           unlockOrientation();
-          onCompleteNode(node.id, node.xpReward);
+          flushPendingCompletion();
           onClose();
         }, 2400);
       }
     }
-  }, [targetLoopCount, node.id, node.title, node.xpReward, onCompleteNode, onTransitionToQuiz, onTransitionToVocalDiagnostic, onClose, quizResolved, userRequestedPlayRef, scheduleActionTimer]);
+  }, [targetLoopCount, node.id, node.title, node.xpReward, flushPendingCompletion, onTransitionToQuiz, onTransitionToVocalDiagnostic, onClose, quizResolved, userRequestedPlayRef, scheduleActionTimer]);
 
   const startFastForward = useCallback(() => {
     isHolding2xRef.current = true;
@@ -516,6 +530,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       } catch {}
     }
     setIsPlaying(false);
+    flushPendingCompletion();
     if (node.id === 'u1-node1' && !quizResolved) {
       onTransitionToQuiz();
     } else {
@@ -560,6 +575,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
     return () => {
       actionTimersRef.current.forEach(clearTimeout);
       actionTimersRef.current = [];
+      flushPendingCompletion();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       userRequestedPlayRef.current = false;
       if (playerRef.current) {
@@ -574,7 +590,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       }
       setIsPlaying(false);
     };
-  }, [node.id, userRequestedPlayRef]);
+  }, [node.id, userRequestedPlayRef, flushPendingCompletion]);
 
   if (!node.youtubeId) return null;
 

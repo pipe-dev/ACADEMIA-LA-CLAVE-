@@ -187,8 +187,10 @@ export function useStabilityEngine({
     (heldSeconds: number) => {
       cleanup();
       setPhase('results');
-      emitStreakEligibleAction();
       const clampedHeld = Math.min(10, Math.max(0, Number(heldSeconds.toFixed(1))));
+      // Sin al menos 1 segundo afinado no hubo canto que premiar: ni XP ni racha
+      const hasSung = clampedHeld >= 1.0;
+      if (hasSung) emitStreakEligibleAction();
       const percent = Math.min(100, Math.round((clampedHeld / 10) * 100));
       setStabilityPercent(percent);
 
@@ -203,7 +205,7 @@ export function useStabilityEngine({
         }
       } catch {}
 
-      let mult = 1.0;
+      let mult = hasSung ? 1.0 : 0;
       if (clampedHeld >= 8.5) mult = 3.0;
       else if (clampedHeld >= 6.0) mult = 2.0;
       else if (clampedHeld >= 3.0) mult = 1.5;
@@ -224,7 +226,7 @@ export function useStabilityEngine({
         audioService.playSoftDing();
       }
 
-      if (onGrantXp) {
+      if (onGrantXp && totalGrantedXp > 0) {
         onGrantXp(totalGrantedXp);
       }
     },

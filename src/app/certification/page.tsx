@@ -49,7 +49,10 @@ export default function CertificationPage() {
           const data = await res.json();
           if (data?.success && data?.progress?.progress_data) {
             const parsed = JSON.parse(data.progress.progress_data);
-            if (hasCompletedUnit4(parsed?.units)) {
+            // La sincronización guarda las unidades como texto JSON en unitsProgress
+            const cloudUnitsRaw = parsed?.unitsProgress ?? parsed?.units;
+            const cloudUnits = typeof cloudUnitsRaw === 'string' ? JSON.parse(cloudUnitsRaw) : cloudUnitsRaw;
+            if (hasCompletedUnit4(cloudUnits)) {
               if (active) setCertUnlocked(true);
               return;
             }

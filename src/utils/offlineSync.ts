@@ -1,7 +1,7 @@
 // offlineSync.ts - Servicio para Progreso Offline y Sincronización Automática
 import { UserStats } from '../types';
 import { INITIAL_UNITS, QUICK_SCALES, SOLFEGE_NOTES, SONGS_DATABASE, INITIAL_QUESTS } from '../data/academyData';
-import { calculateLevelFromXP } from './levelHelper';
+import { calculateLevelFromXP, getLifetimeXp } from './levelHelper';
 
 export interface OfflineAction {
   id: string;
@@ -145,7 +145,7 @@ export function syncPendingOfflineProgress(currentStats: UserStats): { updatedSt
 
   // Calcular estadísticas conservando el XP acumulado total real (no relativo al nivel)
   const newXp = (currentStats.xp || 0) + totalXpAdded;
-  const lvl = calculateLevelFromXP(newXp);
+  const lvl = calculateLevelFromXP(getLifetimeXp({ ...currentStats, xp: newXp }));
   const newStreak = Math.max(currentStats.streak || 0, (currentStats.streak || 0) + streakAdded);
   const newLessons = (currentStats.lessonsCompleted || 0) + lessonsCompletedCount;
   const newPracticeMins = (currentStats.practiceMinutes || 0) + practiceMinutesAdded;

@@ -1,6 +1,7 @@
 // Advanced PWA Features Helper for La Clave
 // Includes Screen WakeLock, App Badging, Native Haptics, Web Share, & Local Practice Reminders
 import { logger } from './logger';
+import { isStreakLitToday } from './streakPrompt';
 
 let wakeLockSentinel: any = null;
 
@@ -240,9 +241,14 @@ export async function requestNotificationPermission(silent: boolean = false): Pr
   return false;
 }
 
-export async function sendPracticeReminderNotification(streakDays: number): Promise<boolean> {
-  const hasPermission = await requestNotificationPermission();
-  if (!hasPermission) return false;
+export type ReminderResult = 'sent' | 'denied' | 'unsupported';
+
+export async function sendPracticeReminderNotification(
+  streakDays: number,
+  silent: boolean = false
+): Promise<ReminderResult> {
+  const hasPermission = await requestNotificationPermission(silent);
+  if (!hasPermission) return getNotificationSupportStatus().supported ? 'denied' : 'unsupported';
 
   const msg = getRandomPracticeNotificationMessage(streakDays);
   const options: NotificationOptions = {
@@ -254,24 +260,26 @@ export async function sendPracticeReminderNotification(streakDays: number): Prom
   };
 
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready;
+    // La app no mantiene Service Worker (política sin caché): esperar serviceWorker.ready no terminaría nunca
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    if (reg?.active) {
       await reg.showNotification(msg.title, options);
-      return true;
     } else {
+      // Chrome en Android rechaza este constructor sin Service Worker
       new Notification(msg.title, options);
-      return true;
     }
+    return 'sent';
   } catch (e) {
     console.warn('[Notifications] Error sending notification:', e);
-    return false;
+    return 'unsupported';
   }
 }
 
+let practiceAlarmTimer: ReturnType<typeof setTimeout> | null = null;
+
 /**
- * Schedule Local Alarm (runs inside Service Worker offline/closed app)
- * Calculates milliseconds until target time (e.g., 20:00 / 8:00 PM) and registers
- * the timer directly inside the background Service Worker.
+ * Programa el recordatorio diario (p. ej. 8:00 p. m.) mientras la app siga abierta.
+ * Avisar con la app cerrada exigiría notificaciones push desde el servidor.
  */
 export async function scheduleLocalPracticeAlarm(
   targetHour: number = 20,
@@ -292,26 +300,15 @@ export async function scheduleLocalPracticeAlarm(
   }
 
   const delayMs = scheduledTime.getTime() - now.getTime();
-  const msg = getRandomPracticeNotificationMessage(streakDays);
 
-  if ('serviceWorker' in navigator) {
-    const reg = await navigator.serviceWorker.ready;
-    const activeSw = reg.active || navigator.serviceWorker.controller;
-
-    if (activeSw) {
-      activeSw.postMessage({
-        type: 'SCHEDULE_PRACTICE_REMINDER',
-        delayMs: delayMs,
-        title: msg.title,
-        body: msg.body,
-        streak: streakDays
-      });
-      console.log(`[PWA] Alarma de práctica programada para las ${scheduledTime.toLocaleTimeString()}`);
-      return true;
-    }
-  }
-
-  return false;
+  // Un solo temporizador: volver a la app o cambiar de racha lo reemplaza
+  if (practiceAlarmTimer) clearTimeout(practiceAlarmTimer);
+  practiceAlarmTimer = setTimeout(() => {
+    practiceAlarmTimer = null;
+    if (!isStreakLitToday()) void sendPracticeReminderNotification(streakDays, true);
+    void scheduleLocalPracticeAlarm(targetHour, targetMinute, streakDays, true);
+  }, delayMs);
+  return true;
 }
 
 

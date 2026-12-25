@@ -150,6 +150,10 @@ export default function MainApp() {
       setSelectedNode(null);
       setShowUnit3Celebration(true);
     },
+    onOpenUnit4Celebration: () => {
+      setSelectedNode(null);
+      setShowUnit4Celebration(true);
+    },
     onSetActiveTab: setActiveTab,
   });
 
@@ -174,15 +178,6 @@ export default function MainApp() {
     onHydrateDailyQuests: hydrateDailyQuests,
     onResetLocalState: resetLocalAccountProgress,
   });
-
-  // Evaluación del Módulo 4 (u4-node33.5): se marca completado al cerrar la celebración.
-  const unit4ExamNode = units
-    .flatMap((u) => u.nodes)
-    .find(
-      (n) =>
-        n.unitId === 4 &&
-        (n.type === 'exam' || Boolean(n.title?.toLowerCase().includes('evaluaci')))
-    );
 
   return (
     <div className={`min-h-screen ${zenMode ? 'zen-mode bg-[#161719] text-[#ded9cf]' : 'bg-[#f8f9ff] dark:bg-[#071322] text-[#0b1c30] dark:text-[#d3e4fe]'} flex flex-col font-sans ${zenMode ? 'selection:bg-[#e5b83b] selection:text-[#161719]' : 'selection:bg-[#4648d4] selection:text-white'} antialiased transition-colors duration-200`}>
@@ -344,9 +339,8 @@ export default function MainApp() {
         onOpenUnit4Celebration={() => setShowUnit4Celebration(true)}
         onExitUnit4Celebration={() => {
           setShowUnit4Celebration(false);
-          if (unit4ExamNode) {
-            handleCompleteNode(unit4ExamNode.id, unit4ExamNode.xpReward);
-          }
+          // El examen ya quedó completado al aprobarlo: aquí solo se reevalúan las insignias del juego
+          handleUpdateStats({});
         }}
         onContinueToUnit2={() => {
           setShowUnitCelebration(false);

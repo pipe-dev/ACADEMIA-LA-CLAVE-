@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminAuth, getCorsHeaders } from '@/lib/adminAuth';
-import { executeD1Query, isD1Configured, isProductionRuntime } from '@/lib/d1Binding';
+import { D1Statement, executeD1Batch, executeD1Query, isD1Configured, isProductionRuntime } from '@/lib/d1Binding';
+import { ensureTokenVersionColumn } from '@/lib/userDb';
 import fs from 'fs';
 import path from 'path';
 
@@ -18,20 +19,16 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
 async function queryOptionalTable(sql: string): Promise<any[]> {
   try {
     return await executeD1Query(sql);
-  } catch {
+  } catch (err: any) {
+    // Solo se tolera que la tabla no exista: ocultar otro error entregaría una copia incompleta como si fuera buena
+    if (!String(err?.message || err || '').toLowerCase().includes('no such table')) throw err;
     return [];
   }
 }
 
-async function runChunked<T>(
-  items: T[],
-  chunkSize: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  for (let i = 0; i < items.length; i += chunkSize) {
-    const chunk = items.slice(i, i + chunkSize);
-    await Promise.all(chunk.map(worker));
-  }
+function toIsoDate(value: unknown): string {
+  const date = new Date(typeof value === 'number' || typeof value === 'string' ? value : Date.now());
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
 }
 
 export async function OPTIONS(request: NextRequest) {
@@ -157,14 +154,17 @@ export async function POST(request: NextRequest) {
     }
 
     if (isD1Configured()) {
-      let restoredUsers = 0;
+      // Todo el respaldo va en una sola transacción: o se restaura completo o no cambia nada
+      await ensureTokenVersionColumn();
+      const statements: D1Statement[] = [];
       let restoredProgress = 0;
+      const queue = (sql: string, params: unknown[] = []) => statements.push({ sql, params });
 
       const validUsers = backupData.users.filter((u: any) => u?.id && u?.email && u?.access_key);
-      await runChunked(validUsers, 10, async (u: any) => {
-        await executeD1Query(
-          `INSERT INTO users (id, name, email, access_key, status, expires_at, created_at, notes, role, last_login_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      validUsers.forEach((u: any) => {
+        queue(
+          `INSERT INTO users (id, name, email, access_key, status, expires_at, created_at, notes, role, last_login_at, token_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              email = excluded.email,
@@ -173,7 +173,9 @@ export async function POST(request: NextRequest) {
              expires_at = excluded.expires_at,
              notes = excluded.notes,
              role = excluded.role,
-             last_login_at = excluded.last_login_at`,
+             last_login_at = excluded.last_login_at,
+             token_version = MAX(COALESCE(users.token_version, 1), excluded.token_version)
+               + CASE WHEN users.access_key <> excluded.access_key OR excluded.status = 'blocked' THEN 1 ELSE 0 END`,
           [
             String(u.id),
             String(u.name || 'Vocalista'),
@@ -185,15 +187,16 @@ export async function POST(request: NextRequest) {
             String(u.notes || ''),
             u.role === 'admin' ? 'admin' : 'student',
             u.last_login_at ? String(u.last_login_at) : null,
+            clampInt(u.token_version, 1, Number.MAX_SAFE_INTEGER, 1),
           ]
         );
-        restoredUsers++;
       });
 
       if (Array.isArray(backupData.progress)) {
         const validProgress = backupData.progress.filter((p: any) => p?.user_id && p?.user_email);
-        await runChunked(validProgress, 10, async (p: any) => {
-          await executeD1Query(
+        restoredProgress = validProgress.length;
+        validProgress.forEach((p: any) => {
+          queue(
             `INSERT INTO user_progress (user_id, user_email, xp, level, streak, progress_data, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(user_id) DO UPDATE SET
@@ -213,14 +216,13 @@ export async function POST(request: NextRequest) {
               String(p.updated_at || new Date().toISOString()),
             ]
           );
-          restoredProgress++;
         });
       }
 
       if (Array.isArray(backupData.singers)) {
         const validSingers = backupData.singers.filter((s: any) => s?.code && s?.name);
-        await runChunked(validSingers, 10, async (s: any) => {
-          await executeD1Query(
+        validSingers.forEach((s: any) => {
+          queue(
             `INSERT INTO singers (code, name, avatar_url, level, level_title, streak, xp_this_week, total_xp, vocal_range, status_text, stability_score, lessons_completed, practice_minutes, badges_count, last_active_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(code) DO UPDATE SET
@@ -262,8 +264,8 @@ export async function POST(request: NextRequest) {
 
       if (Array.isArray(backupData.friendships)) {
         const validFriendships = backupData.friendships.filter((f: any) => f?.user_code && f?.friend_code);
-        await runChunked(validFriendships, 10, async (f: any) => {
-          await executeD1Query(
+        validFriendships.forEach((f: any) => {
+          queue(
             `INSERT OR IGNORE INTO friendships (user_code, friend_code, created_at) VALUES (?, ?, ?)`,
             [
               String(f.user_code).toUpperCase(),
@@ -281,8 +283,8 @@ export async function POST(request: NextRequest) {
           : [];
       if (duelsList.length > 0) {
         const validDuels = duelsList.filter((d: any) => d?.id && d?.challenger_code && d?.opponent_code);
-        await runChunked(validDuels, 10, async (d: any) => {
-          await executeD1Query(
+        validDuels.forEach((d: any) => {
+          queue(
             `INSERT OR IGNORE INTO duel_records (id, duel_type, challenger_code, opponent_code, target_note, challenger_score, opponent_score, winner_code, xp_awarded, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
@@ -313,29 +315,31 @@ export async function POST(request: NextRequest) {
             }))
           : [];
       if (singerCodeEntries.length > 0) {
-        await executeD1Query(
+        queue(
           `CREATE TABLE IF NOT EXISTS user_singer_codes (
              user_id TEXT PRIMARY KEY,
              singer_code TEXT NOT NULL UNIQUE,
-             created_at INTEGER NOT NULL
+             created_at TEXT NOT NULL
            )`
         );
         const validMappings = singerCodeEntries.filter((m) => m?.user_id && m?.singer_code);
-        await runChunked(validMappings, 10, async (m) => {
-          await executeD1Query(
+        validMappings.forEach((m) => {
+          queue(
             `INSERT INTO user_singer_codes (user_id, singer_code, created_at)
              VALUES (?, ?, ?)
              ON CONFLICT(user_id) DO UPDATE SET singer_code = excluded.singer_code`,
-            [String(m.user_id), String(m.singer_code).toUpperCase(), m.created_at ?? Date.now()]
+            [String(m.user_id), String(m.singer_code).toUpperCase(), toIsoDate(m.created_at)]
           );
         });
       }
+
+      await executeD1Batch(statements);
 
       return NextResponse.json({
         success: true,
         source: 'cloudflare-d1',
         message: 'Copia de seguridad restaurada exitosamente en Cloudflare D1.',
-        usersCount: restoredUsers,
+        usersCount: validUsers.length,
         progressCount: restoredProgress,
       }, { headers: getCorsHeaders(request) });
     }
@@ -362,7 +366,7 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     console.error('[admin/backup POST] Error:', err);
     return NextResponse.json(
-      { error: 'Error al restaurar copia de seguridad.' },
+      { error: 'Error al restaurar la copia de seguridad. No se aplico ningun cambio.' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }

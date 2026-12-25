@@ -139,8 +139,8 @@ export const usePitchDetection = () => {
   // Grabación de Voz Local (RAM)
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const discardRecordingRef = useRef<boolean>(false);
+  // Cada grabación lleva sus propios fragmentos: así el 'onstop' tardío de una anterior no toca la nueva
+  const recordingSessionRef = useRef<{ chunks: Blob[]; discard: boolean } | null>(null);
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const isSharedContextRef = useRef<boolean>(false);
@@ -269,15 +269,21 @@ export const usePitchDetection = () => {
         }
 
         // Fase 4: Bus de Mezcla para Grabación de Estudio (MediaStreamAudioDestinationNode)
-        if (audioBlobUrl) {
-          URL.revokeObjectURL(audioBlobUrl);
-          setAudioBlobUrl(null);
+        // Tras una pausa se retoma la misma grabación: el micrófono nuevo entra al destino que sigue vivo
+        const pausedRecorder = mediaRecorderRef.current;
+        const pausedDestination = recordDestinationRef.current;
+        const resumeRecording =
+          pausedRecorder?.state === 'paused' && !!pausedDestination && pausedDestination.context === context;
+        if (!resumeRecording) {
+          setAudioBlobUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return null;
+          });
         }
-        audioChunksRef.current = [];
-        discardRecordingRef.current = false;
 
         try {
-          const recordDestination = context.createMediaStreamDestination();
+          const recordDestination =
+            resumeRecording && pausedDestination ? pausedDestination : context.createMediaStreamDestination();
           recordDestinationRef.current = recordDestination;
 
           // Rama vocal para grabación:
@@ -342,6 +348,12 @@ export const usePitchDetection = () => {
           }
           vocalRecordNodesRef.current = { pop: vocalPopFilter, comp: vocalCompressor, gain: vocalRecordGain };
 
+          if (resumeRecording && pausedRecorder) {
+            pausedRecorder.resume();
+            setIsDetecting(true);
+            return true;
+          }
+
           // MediaRecorder multiplataforma: audio/mp4 en iOS Safari, audio/webm en Android/Chrome
           const mimeType = MediaRecorder.isTypeSupported('audio/mp4')
             ? 'audio/mp4'
@@ -350,22 +362,25 @@ export const usePitchDetection = () => {
               : 'audio/webm';
 
           const mediaRecorder = new MediaRecorder(recordDestination.stream, { mimeType });
+          const session = { chunks: [] as Blob[], discard: false };
+          recordingSessionRef.current = session;
 
           mediaRecorder.ondataavailable = (e) => {
             if (e.data.size > 0) {
-              audioChunksRef.current.push(e.data);
+              session.chunks.push(e.data);
             }
           };
 
           mediaRecorder.onstop = () => {
-            if (discardRecordingRef.current) {
-              discardRecordingRef.current = false;
-              audioChunksRef.current = [];
-              return;
-            }
-            const blob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType });
-            const url = URL.createObjectURL(blob);
-            setAudioBlobUrl(url);
+            const chunks = session.chunks;
+            session.chunks = [];
+            // Descartada o reemplazada por otra grabación: no crear un blob que nadie liberaría
+            if (session.discard || recordingSessionRef.current !== session || chunks.length === 0) return;
+            const url = URL.createObjectURL(new Blob(chunks, { type: mediaRecorder.mimeType }));
+            setAudioBlobUrl((prev) => {
+              if (prev && prev !== url) URL.revokeObjectURL(prev);
+              return url;
+            });
           };
 
           mediaRecorder.start(1000);
@@ -416,19 +431,30 @@ export const usePitchDetection = () => {
     } finally {
       isStartingRef.current = false;
     }
-  }, [audioBlobUrl, isDetecting, toast]);
+  }, [isDetecting, toast]);
 
-  const stop = useCallback(() => {
+  // Libera el micrófono. Con keepRecording la grabación queda en pausa y 'start' la retoma donde iba.
+  const releaseMic = useCallback((keepRecording: boolean) => {
     if (animationFrameId.current) {
       cancelAnimationFrame(animationFrameId.current);
       animationFrameId.current = null;
     }
     
     // Stop MediaRecorder first so onstop fires and builds the Blob
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {}
+    let recordingPaused = false;
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      if (keepRecording) {
+        try {
+          if (recorder.state === 'recording') recorder.pause();
+          recordingPaused = recorder.state === 'paused';
+        } catch {}
+      }
+      if (!recordingPaused) {
+        try {
+          recorder.stop();
+        } catch {}
+      }
     }
     
     if (streamRef.current) {
@@ -478,7 +504,7 @@ export const usePitchDetection = () => {
       } catch {}
       backingNodesRef.current = null;
     }
-    recordDestinationRef.current = null;
+    if (!recordingPaused) recordDestinationRef.current = null;
 
     // En arquitectura de AudioContext único compartido, NO cerrar el contexto para no cortar la música
     audioContextRef.current = null;
@@ -507,10 +533,15 @@ export const usePitchDetection = () => {
     setRms(0);
     smoothedCentsRef.current = 0;
   }, []);
+
+  const stop = useCallback(() => releaseMic(false), [releaseMic]);
+  const pause = useCallback(() => releaseMic(true), [releaseMic]);
   
   const clearAudio = useCallback(() => {
-    discardRecordingRef.current = true;
-    audioChunksRef.current = [];
+    if (recordingSessionRef.current) {
+      recordingSessionRef.current.discard = true;
+      recordingSessionRef.current.chunks = [];
+    }
     setAudioBlobUrl((prev) => {
       if (prev) {
         URL.revokeObjectURL(prev);
@@ -657,13 +688,25 @@ export const usePitchDetection = () => {
     }
   }, [isDetecting, updatePitch]);
 
-  // Clean up mic only on unmount
+  // Clean up mic only on unmount (y libera la grabación: ya no hay quien la escuche)
   useEffect(() => {
     return () => {
       stop();
+      clearAudio();
     };
-  }, [stop]);
+  }, [stop, clearAudio]);
+
+  const audioBlobUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    audioBlobUrlRef.current = audioBlobUrl;
+  }, [audioBlobUrl]);
+  useEffect(() => {
+    return () => {
+      // Tras desmontar, el setState de clearAudio no se ejecuta: revocar aquí directamente
+      if (audioBlobUrlRef.current) URL.revokeObjectURL(audioBlobUrlRef.current);
+    };
+  }, []);
 
 
-  return { note, frequency, centsOff, smoothedCentsOff, isDetecting, rms, start, stop, audioBlobUrl, clearAudio };
+  return { note, frequency, centsOff, smoothedCentsOff, isDetecting, rms, start, stop, pause, audioBlobUrl, clearAudio };
 };

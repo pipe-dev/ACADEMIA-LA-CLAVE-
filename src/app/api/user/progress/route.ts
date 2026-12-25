@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/authSession';
 import { userDb } from '@/lib/userDb';
 import { checkRateLimitDistributed, sanitizeString } from '@/lib/securityService';
-import { calculateLevelFromXP } from '@/utils/levelHelper';
+import { calculateLevelFromXP, getLifetimeXp } from '@/utils/levelHelper';
 
 const PRIVILEGE_AND_PROTO_KEYS = new Set([
   '__proto__',
@@ -135,7 +135,10 @@ export async function POST(request: NextRequest) {
 
     const sanitizedXp = typeof xp === 'number' ? Math.round(xp) : 0;
     const sanitizedStreak = typeof streak === 'number' ? Math.round(streak) : 0;
-    const computedLevel = calculateLevelFromXP(sanitizedXp).level;
+    // El nivel incluye el XP gastado en la tienda, igual que en la app
+    const rawSpent = (parsedObj as { userStats?: { xpSpent?: unknown } }).userStats?.xpSpent;
+    const xpSpent = typeof rawSpent === 'number' && Number.isFinite(rawSpent) ? Math.min(1_000_000, Math.max(0, rawSpent)) : 0;
+    const computedLevel = calculateLevelFromXP(getLifetimeXp({ xp: sanitizedXp, xpSpent })).level;
 
     const saved = await userDb.saveUserProgress({
       userId: user.id,

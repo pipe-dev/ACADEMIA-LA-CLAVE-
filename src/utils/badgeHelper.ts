@@ -1,5 +1,6 @@
 import { Badge, UserStats } from '../types';
 import { ALL_50_SINGING_BADGES } from '../data/badgesData';
+import { getLifetimeXp } from './levelHelper';
 
 /**
  * Evaluates the 50 authentic singing badges against real, measurable user stats
@@ -109,7 +110,7 @@ export function evaluateBadges(stats: UserStats): Badge[] {
         currentProgress = breathingCount >= 1 ? 1 : 0;
         break;
       case 'badge_6': // Primeros 100 XP
-        currentProgress = Math.min(100, stats.xp || 0);
+        currentProgress = Math.min(100, getLifetimeXp(stats));
         break;
       case 'badge_7': // Racha 3 días
         currentProgress = Math.min(3, stats.streak || 0);
@@ -141,10 +142,10 @@ export function evaluateBadges(stats: UserStats): Badge[] {
         currentProgress = Math.min(14, stats.streak || 0);
         break;
       case 'badge_16': // 500 XP
-        currentProgress = Math.min(500, stats.xp || 0);
+        currentProgress = Math.min(500, getLifetimeXp(stats));
         break;
       case 'badge_17': // 1,000 XP
-        currentProgress = Math.min(1000, stats.xp || 0);
+        currentProgress = Math.min(1000, getLifetimeXp(stats));
         break;
       case 'badge_18': // Graduado Unidad 1
         currentProgress = unit1Completed ? 1 : 0;
@@ -206,10 +207,10 @@ export function evaluateBadges(stats: UserStats): Badge[] {
         currentProgress = Math.min(60, stats.streak || 0);
         break;
       case 'badge_37': // 2,500 XP
-        currentProgress = Math.min(2500, stats.xp || 0);
+        currentProgress = Math.min(2500, getLifetimeXp(stats));
         break;
       case 'badge_38': // 5,000 XP
-        currentProgress = Math.min(5000, stats.xp || 0);
+        currentProgress = Math.min(5000, getLifetimeXp(stats));
         break;
       case 'badge_39': // Nivel 10
         currentProgress = Math.min(10, stats.level || 1);
@@ -251,11 +252,13 @@ export function evaluateBadges(stats: UserStats): Badge[] {
         currentProgress = 0;
     }
 
-    const isUnlocked = currentProgress >= badge.maxProgress && badge.maxProgress > 0;
+    // Una insignia ganada no se pierde aunque baje la racha, se gaste XP o falte un contador local
+    const wasUnlocked = prevUnlockedAtMap.has(badge.id);
+    const isUnlocked = wasUnlocked || (currentProgress >= badge.maxProgress && badge.maxProgress > 0);
 
     return {
       ...badge,
-      progress: currentProgress,
+      progress: wasUnlocked ? Math.max(currentProgress, badge.maxProgress) : currentProgress,
       unlocked: isUnlocked,
       unlockedAt: isUnlocked ? (prevUnlockedAtMap.get(badge.id) || new Date().toISOString()) : undefined,
     };

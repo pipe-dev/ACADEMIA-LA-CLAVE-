@@ -218,7 +218,7 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
               <span>Recordatorio Diario de Ensayo</span>
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-              Recibe un aviso diario para mantener tu racha activa.
+              Aviso a las 8:00 p. m. si tienes la app abierta y aún no enciendes tu racha.
             </div>
           </div>
         </div>

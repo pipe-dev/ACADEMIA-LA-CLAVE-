@@ -116,6 +116,21 @@ async function ensureRateLimitSchema(): Promise<void> {
   return rateLimitSchemaPromise;
 }
 
+const RATE_LIMIT_CLEANUP_CHANCE = 0.01;
+
+// Cada IP y usuario crea una fila que nadie borraba: una de cada ~100 peticiones retira las vencidas
+async function cleanupExpiredRateLimits(now: number): Promise<void> {
+  if (Math.random() >= RATE_LIMIT_CLEANUP_CHANCE) return;
+  try {
+    await executeD1Query(
+      'DELETE FROM rate_limits WHERE rate_key IN (SELECT rate_key FROM rate_limits WHERE expires_at <= ? LIMIT 1000)',
+      [now]
+    );
+  } catch (err) {
+    console.warn('[rateLimit] No se pudieron limpiar filas vencidas:', err);
+  }
+}
+
 export async function checkRateLimitDistributed(
   key: string,
   maxRequests: number,
@@ -145,6 +160,8 @@ export async function checkRateLimitDistributed(
        RETURNING count, expires_at`,
       [key, now, nextExpiry, now, now, now, now, nextExpiry]
     );
+
+    await cleanupExpiredRateLimits(now);
 
     const row = rows[0] as { count?: number; expires_at?: number } | undefined;
     if (row && typeof row.count === 'number' && typeof row.expires_at === 'number') {

@@ -3,7 +3,7 @@ import { UserStats, DailyQuest, TabType } from '../../types';
 import { INITIAL_USER_STATS } from '../../data/academyData';
 import { evaluateBadges } from '../../utils/badgeHelper';
 import { calculatePassiveRecharge } from '../../utils/livesEngine';
-import { calculateLevelFromXP } from '../../utils/levelHelper';
+import { calculateLevelFromXP, getLifetimeXp } from '../../utils/levelHelper';
 import {
   getTodayStr,
   getLocalCalendarDate,
@@ -40,6 +40,7 @@ interface UseGlobalGameStateParams {
   onOpenUnit1Celebration: () => void;
   onOpenUnit2Celebration: () => void;
   onOpenUnit3Celebration: () => void;
+  onOpenUnit4Celebration: () => void;
   onSetActiveTab: (tab: TabType) => void;
 }
 
@@ -49,6 +50,7 @@ export function useGlobalGameState({
   onOpenUnit1Celebration,
   onOpenUnit2Celebration,
   onOpenUnit3Celebration,
+  onOpenUnit4Celebration,
   onSetActiveTab,
 }: UseGlobalGameStateParams) {
   // Toast Notifications State with strict deduplication
@@ -75,7 +77,13 @@ export function useGlobalGameState({
     try {
       const savedV6 = localStorage.getItem('laclave_user_stats_v6');
       if (savedV6) {
-        const parsed = JSON.parse(savedV6);
+        const stored = JSON.parse(savedV6);
+        // El login y el Splash pueden dejar stats parciales ({ name, isConfigured }): completar con los valores iniciales
+        const parsed: UserStats = {
+          ...INITIAL_USER_STATS,
+          ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}),
+        };
+        if (typeof parsed.xp !== 'number' || !Number.isFinite(parsed.xp)) parsed.xp = 0;
         const recharged = calculatePassiveRecharge(parsed);
         const isToday = recharged.lastPracticeDate === today;
         const resolvedFreezes = Math.min(
@@ -90,7 +98,7 @@ export function useGlobalGameState({
           lastPracticeDate: today,
           dailyGoalMinutes: recharged.dailyGoalMinutes || 15,
         };
-        const lvl = calculateLevelFromXP(normalized.xp || 0);
+        const lvl = calculateLevelFromXP(getLifetimeXp(normalized));
         normalized.level = lvl.level;
         normalized.levelTitle = lvl.levelTitle;
         normalized.maxXP = lvl.maxXP;
@@ -341,6 +349,7 @@ export function useGlobalGameState({
     onOpenUnit1Celebration,
     onOpenUnit2Celebration,
     onOpenUnit3Celebration,
+    onOpenUnit4Celebration,
     onSetActiveTab,
   });
 
@@ -396,7 +405,7 @@ export function useGlobalGameState({
     (xpAmount: number) => {
       const current = userStatsRef.current;
       const predictedXP = current.xp + xpAmount;
-      const predictedLvl = calculateLevelFromXP(predictedXP);
+      const predictedLvl = calculateLevelFromXP(getLifetimeXp({ ...current, xp: predictedXP }));
       recordDailyXpGain(xpAmount, predictedXP);
 
       if (predictedLvl.level > current.level) {
@@ -410,7 +419,7 @@ export function useGlobalGameState({
 
       const applyXp = (prev: UserStats): UserStats => {
         const newXP = prev.xp + xpAmount;
-        const lvl = calculateLevelFromXP(newXP);
+        const lvl = calculateLevelFromXP(getLifetimeXp({ ...prev, xp: newXP }));
         const updated: UserStats = {
           ...prev,
           xp: newXP,
@@ -490,7 +499,7 @@ export function useGlobalGameState({
       } else {
         recordDailyXpSnapshot(updated.xp);
       }
-      const lvl = calculateLevelFromXP(updated.xp);
+      const lvl = calculateLevelFromXP(getLifetimeXp({ ...current, ...updated }));
       if (lvl.level > current.level) {
         addToast({
           type: 'level',
@@ -504,7 +513,7 @@ export function useGlobalGameState({
     const applyStatsUpdate = (prev: UserStats): UserStats => {
       const merged: UserStats = { ...prev, ...updated };
       if (typeof updated.xp === 'number') {
-        const lvl = calculateLevelFromXP(updated.xp);
+        const lvl = calculateLevelFromXP(getLifetimeXp(merged));
         merged.level = lvl.level;
         merged.levelTitle = lvl.levelTitle;
         merged.maxXP = lvl.maxXP;

@@ -38,7 +38,7 @@ export const TunerLevelSelectModal: React.FC<TunerLevelSelectModalProps> = ({
     { key: 'Fácil', label: 'Fácil', desc: '12 niveles (Afinación y Ritmo 80-130 BPM)' },
     { key: 'Medio', label: 'Medio', desc: '20 niveles (Arpegios, Melodías y Ritmo)' },
     { key: 'Difícil', label: 'Difícil', desc: '24 niveles (Simon Says y Alta Velocidad)' },
-    { key: 'Maestro', label: 'Maestro', desc: '14 niveles (Afinación ±10¢ y Ritmo 220-290 BPM)', badge: 'Racha 60d' }
+    { key: 'Maestro', label: 'Maestro', desc: '14 niveles (Afinación ±8¢ y Ritmo 220-290 BPM)', badge: 'Racha 60d' }
   ];
 
   const currentLevelCount = difficultySettings[selectedDifficulty]?.levelCount || 12;

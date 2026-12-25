@@ -195,6 +195,8 @@ export function useBreathingEngine(onGrantXp?: (amount: number) => void) {
       audioService.playClickSound();
       setSelectedTechId(techId);
       setIsActive(false);
+      // Reelegir la misma técnica no dispara el efecto de reinicio: sincronizar también el contador interno
+      elapsedRef.current = 0;
       setElapsedSeconds(0);
       scrollToBalloon();
     },

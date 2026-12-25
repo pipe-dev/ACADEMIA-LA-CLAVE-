@@ -44,7 +44,12 @@ export interface UserProgressRecord {
   updated_at: string;
 }
 
-import { executeD1Query as executeCloudflareQuery, isD1Configured, isProductionRuntime } from './d1Binding';
+import { executeD1Batch, executeD1Query as executeCloudflareQuery, isD1Configured, isProductionRuntime } from './d1Binding';
+
+function isUniqueEmailViolation(err: unknown): boolean {
+  const msg = String((err as { message?: unknown })?.message || err || '').toLowerCase();
+  return msg.includes('unique constraint failed') && msg.includes('users.email');
+}
 
 interface LocalDatabaseState {
   users: UserRecord[];
@@ -163,7 +168,7 @@ export function computeUserEffectiveStatus(user: UserRecord): {
 
 let tokenVersionColumnEnsured = false;
 
-async function ensureTokenVersionColumn(): Promise<void> {
+export async function ensureTokenVersionColumn(): Promise<void> {
   if (tokenVersionColumnEnsured || !isD1Configured()) return;
   try {
     await executeCloudflareQuery(
@@ -385,10 +390,10 @@ export const userDb = {
         );
         return newUser;
       } catch (e: any) {
+        // Dos altas simultáneas del mismo correo: la segunda es un duplicado, no un fallo del servidor
+        if (isUniqueEmailViolation(e)) throw new DuplicateEmailError();
         console.error('Cloudflare createUser error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error al registrar alumno en D1: ${e.message || e}`);
-        }
+        throw new Error(`Error al registrar alumno en D1: ${e.message || e}`);
       }
     }
 
@@ -456,10 +461,9 @@ export const userDb = {
         );
         return this.getUserById(id);
       } catch (e: any) {
+        if (isUniqueEmailViolation(e)) throw new DuplicateEmailError();
         console.error('Cloudflare updateUser error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error al actualizar alumno en D1: ${e.message || e}`);
-        }
+        throw new Error(`Error al actualizar alumno en D1: ${e.message || e}`);
       }
     }
 
@@ -493,9 +497,7 @@ export const userDb = {
         return;
       } catch (e: any) {
         console.error('Cloudflare incrementUserTokenVersion error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error al revocar sesion en D1: ${e.message || e}`);
-        }
+        throw new Error(`Error al revocar sesion en D1: ${e.message || e}`);
       }
     }
 
@@ -538,49 +540,34 @@ export const userDb = {
   async deleteUser(id: string): Promise<boolean> {
     if (isD1Configured()) {
       try {
-        let mappedCode: string | null = null;
-        try {
-          const codeRows = await executeCloudflareQuery(
-            'SELECT singer_code FROM user_singer_codes WHERE user_id = ? LIMIT 1',
-            [id]
-          );
-          if (typeof codeRows[0]?.singer_code === 'string' && codeRows[0].singer_code) {
-            mappedCode = codeRows[0].singer_code.toUpperCase();
+        // Las tablas sociales pueden no existir todavía: solo se incluyen las que hay
+        const tableRows = await executeCloudflareQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('friendships', 'singers', 'user_singer_codes')"
+        );
+        const tables = new Set(tableRows.map((r: any) => r.name));
+        const ownCode = '(SELECT UPPER(singer_code) FROM user_singer_codes WHERE user_id = ?)';
+        const statements: { sql: string; params: string[] }[] = [];
+        if (tables.has('user_singer_codes')) {
+          if (tables.has('friendships')) {
+            statements.push({
+              sql: `DELETE FROM friendships WHERE UPPER(user_code) = ${ownCode} OR UPPER(friend_code) = ${ownCode}`,
+              params: [id, id],
+            });
           }
-        } catch (err: any) {
-          const msg = String(err?.message || err || '').toLowerCase();
-          if (!msg.includes('no such table')) throw err;
-        }
-
-        if (mappedCode) {
-          for (const [sql, params] of [
-            ['DELETE FROM friendships WHERE UPPER(user_code) = ? OR UPPER(friend_code) = ?', [mappedCode, mappedCode]],
-            ['DELETE FROM singers WHERE UPPER(code) = ?', [mappedCode]],
-          ] as const) {
-            try {
-              await executeCloudflareQuery(sql, [...params]);
-            } catch (err: any) {
-              const msg = String(err?.message || err || '').toLowerCase();
-              if (!msg.includes('no such table')) throw err;
-            }
+          if (tables.has('singers')) {
+            statements.push({ sql: `DELETE FROM singers WHERE UPPER(code) = ${ownCode}`, params: [id] });
           }
+          statements.push({ sql: 'DELETE FROM user_singer_codes WHERE user_id = ?', params: [id] });
         }
-
-        try {
-          await executeCloudflareQuery('DELETE FROM user_singer_codes WHERE user_id = ?', [id]);
-        } catch (err: any) {
-          const msg = String(err?.message || err || '').toLowerCase();
-          if (!msg.includes('no such table')) throw err;
-        }
-
-        await executeCloudflareQuery('DELETE FROM user_progress WHERE user_id = ?', [id]);
-        await executeCloudflareQuery('DELETE FROM users WHERE id = ?', [id]);
+        statements.push(
+          { sql: 'DELETE FROM user_progress WHERE user_id = ?', params: [id] },
+          { sql: 'DELETE FROM users WHERE id = ?', params: [id] }
+        );
+        await executeD1Batch(statements);
         return true;
       } catch (e: any) {
         console.error('Cloudflare deleteUser error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error al eliminar alumno en D1: ${e.message || e}`);
-        }
+        throw new Error(`Error al eliminar alumno en D1: ${e.message || e}`);
       }
     }
 
@@ -630,10 +617,10 @@ export const userDb = {
 
     if (isD1Configured()) {
       try {
-        const rows = await executeCloudflareQuery(
-          'SELECT * FROM user_progress WHERE user_id = ? OR LOWER(user_email) = ? LIMIT 1',
-          [rawTrimmed, lowerNeedle]
-        );
+        // Por ID va directo a la clave primaria; el OR con LOWER() obligaba a recorrer toda la tabla
+        const rows = rawTrimmed.includes('@')
+          ? await executeCloudflareQuery('SELECT * FROM user_progress WHERE LOWER(user_email) = ? LIMIT 1', [lowerNeedle])
+          : await executeCloudflareQuery('SELECT * FROM user_progress WHERE user_id = ? LIMIT 1', [rawTrimmed]);
         if (rows[0]) return rows[0];
         return null;
       } catch (e: any) {
@@ -696,9 +683,7 @@ export const userDb = {
         return record;
       } catch (e: any) {
         console.error('Cloudflare saveUserProgress error:', e);
-        if (isProductionRuntime()) {
-          throw new Error(`Error en D1 al guardar progreso: ${e.message || e}`);
-        }
+        throw new Error(`Error en D1 al guardar progreso: ${e.message || e}`);
       }
     }
 

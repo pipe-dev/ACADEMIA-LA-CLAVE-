@@ -66,11 +66,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     return generateUserNotePool(userStats?.vocalRangeData, gender);
   }, [userStats?.vocalRangeData, gender]);
 
-  const unit2ExamNotes = useMemo(() => {
+  // Las notas del examen se fijan al abrirlo: recalcularlas (p. ej. si el rango se expande al cantar) las cambiaría a mitad
+  const [unit2ExamNotes] = useState(() => {
     const pool = userNotePool.length > 0 ? userNotePool : generateUserNotePool(undefined, gender);
     const challenge = generateChallenge(3, pool);
     return challenge.length > 0 ? challenge : pool.slice(0, 3);
-  }, [userNotePool, gender]);
+  });
 
   // Unit 3 Exam State
   const UNIT_3_EXAM_LEVELS = [9, 10, 11, 12] as const;
@@ -86,6 +87,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [quizResolved, setQuizResolved] = useState<boolean>(false);
   const [showQuizResults, setShowQuizResults] = useState<boolean>(false);
   const [quizScore, setQuizScore] = useState<number>(0);
+  const [quizCorrectCount, setQuizCorrectCount] = useState<number>(0);
 
   useEffect(() => {
     audioService.playOpenSound();
@@ -117,6 +119,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   }, []);
 
   const handleAttemptClose = () => {
+    // Una evaluación en curso (o aprobada sin pulsar "Continuar") se perdería al cerrar: confirmar antes
+    if (isAnyEvaluationNode && step === 'practice' && !(showQuizResults && quizScore < 2)) {
+      audioService.playClickSound();
+      setShowExitConfirm(true);
+      return;
+    }
     userRequestedPlayRef.current = false;
     audioService.stopMicrophone(true);
     audioService.playCloseSound();
@@ -176,9 +184,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       const normalizedScore = isUnit4Exam
         ? score >= 5 ? 4 : score >= 4 ? 3 : score >= 3 ? 2 : 0
         : isExamNode
-        ? score >= 6 ? 4 : score >= 4 ? 3 : score >= 2 ? 2 : 0
+        ? score >= 6 ? 4 : score >= 5 ? 3 : score >= 4 ? 2 : 0
         : score;
 
+      setQuizCorrectCount(score);
       triggerStarRatingResults(normalizedScore);
     }
   };
@@ -425,6 +434,9 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                 ) : showQuizResults ? (
                   <StarResultsView
                     quizScore={quizScore}
+                    correctCount={quizCorrectCount}
+                    totalQuestions={activeQuestions.length}
+                    isReview={node.status === 'completed'}
                     isExamNode={isExamNode}
                     isUnit2Exam={isUnit2Exam}
                     isUnit3Exam={isUnit3Exam}
@@ -475,6 +487,14 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       {/* Exit Confirmation Dialog */}
       <ExitConfirmModal
         isOpen={showExitConfirm}
+        title="¿Salir de la evaluación?"
+        description={
+          showQuizResults
+            ? 'Ya la aprobaste, pero falta pulsar "Continuar" para guardarla. Si sales ahora tendrás que repetirla.'
+            : 'Si sales ahora perderás el progreso de esta evaluación y tendrás que empezarla de nuevo.'
+        }
+        continueLabel="Volver a la evaluación"
+        exitLabel="Salir sin guardar"
         onContinuePracticing={() => setShowExitConfirm(false)}
         onConfirmExit={() => {
           unlockOrientation();

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Mic, MicOff } from 'lucide-react';
 import { ChromaticNoteButtonInfo, NoteInfo, getOctaveIndicator } from '../../utils/voicePlaybackService';
 import { Difficulty } from '../../data/tunerLevelsData';
+import { DIFFICULTY_PITCH_TOLERANCES, FREE_MODE_PITCH_TOLERANCES } from '../../utils/pitchUtils';
 
 interface ChromaticKeyboardProps {
   tunerMode: 'libre' | 'niveles';
@@ -354,8 +355,8 @@ export const ChromaticKeyboard: React.FC<ChromaticKeyboardProps> = ({
           {(['facil', 'medio', 'dificil'] as const).map(d => {
             const targetDiff: Difficulty =
               d === 'facil' ? 'Fácil' : d === 'medio' ? 'Medio' : 'Difícil';
-            const centsText =
-              d === 'facil' ? '±28¢' : d === 'medio' ? '±18¢' : '±10¢';
+            const tolerance = isLevelMode ? DIFFICULTY_PITCH_TOLERANCES[targetDiff] : FREE_MODE_PITCH_TOLERANCES[d];
+            const centsText = `±${tolerance.toleranceCents}¢`;
             return (
               <button
                 key={d}

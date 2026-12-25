@@ -17,6 +17,7 @@ import {
   isScreenWakeLockActive,
 } from '../utils/pwaFeatures';
 import { logger, LogEntry } from '../utils/logger';
+import { toast } from '../hooks/use-toast';
 import { SettingsModalProps, SavedVocalRangeData } from './settings/settingsTypes';
 import { SettingsProfileForm } from './settings/SettingsProfileForm';
 import { SettingsOfflineCard } from './settings/SettingsOfflineCard';
@@ -162,8 +163,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleTestNotification = async () => {
-    await sendPracticeReminderNotification(userStats.streak || 1);
-    triggerHapticFeedback('success');
+    const result = await sendPracticeReminderNotification(userStats.streak || 1);
+    if (result === 'sent') {
+      triggerHapticFeedback('success');
+      return;
+    }
+    toast({
+      title: 'No se pudo mostrar el aviso',
+      description:
+        result === 'denied'
+          ? 'Activa el permiso de notificaciones de esta app en los ajustes de tu navegador.'
+          : 'Este dispositivo o navegador no permite avisos desde la app.',
+    });
   };
 
   const handleShareApp = async () => {
@@ -380,7 +391,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <button
           onClick={async () => {
             try {
-              const { clearAccountProgressStorage, clearSessionClientCache } = await import('../utils/accountStorage');
+              const { clearAccountProgressStorage, clearSessionClientCache, flushProgressBeforeLogout } = await import('../utils/accountStorage');
+              // Enviar a la nube el progreso pendiente antes de borrarlo de este dispositivo
+              await flushProgressBeforeLogout();
               clearSessionClientCache();
               clearAccountProgressStorage({ clearOwner: true });
             } catch {}

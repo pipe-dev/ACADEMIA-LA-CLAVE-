@@ -2,7 +2,15 @@ import { useEffect, useRef, useCallback } from 'react';
 import { UserStats } from '../../types';
 import { mutationQueue } from '@/lib/mutationQueue';
 import { DAILY_QUESTS_STORAGE_KEY, LEGACY_DAILY_QUESTS_STORAGE_KEY } from '@/utils/dailyQuestsEngine';
-import { SYNC_OWNER_STORAGE_KEY, clearAccountProgressStorage } from '@/utils/accountStorage';
+import {
+  SYNC_OWNER_STORAGE_KEY,
+  LOCAL_PROGRESS_HYDRATED_EVENT,
+  clearAccountProgressStorage,
+  collectSyncedLocalProgress,
+  mergeSyncedLocalProgress,
+  registerProgressFlusher,
+  isAccountSyncBlocked,
+} from '@/utils/accountStorage';
 import { setStoredStreakFreezes } from '@/utils/streakPrompt';
 
 interface UseCloudProgressSyncParams {
@@ -64,12 +72,13 @@ export function useCloudProgressSync({
       vocalRange: typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_saved') : null,
       vocalRangeClassification: typeof window !== 'undefined' ? localStorage.getItem('laclave_vocal_range_classification') : null,
       voiceGender: typeof window !== 'undefined' ? localStorage.getItem('laclave_voice_gender') : null,
+      localProgress: collectSyncedLocalProgress(),
     };
   }, [userStats]);
 
   // Synchronize payload to Cloudflare D1
   const syncToCloud = useCallback(async (isExiting = false) => {
-    if (typeof window === 'undefined' || !sessionUserId || !initialSyncDone.current) return;
+    if (typeof window === 'undefined' || !sessionUserId || !initialSyncDone.current || isAccountSyncBlocked()) return;
     if (!navigator.onLine && !isExiting) {
       localStorage.setItem(STORAGE_KEY_PENDING, 'true');
       return;
@@ -174,12 +183,20 @@ export function useCloudProgressSync({
             !switchedAccount &&
             typeof window !== 'undefined' &&
             localStorage.getItem(STORAGE_KEY_PENDING) === 'true';
+          // Un xp no numérico en la nube (p. ej. NaN guardado como null) cuenta como 0 y no bloquea la hidratación
+          const cloudXp =
+            cloudStats && typeof cloudStats.xp === 'number' && Number.isFinite(cloudStats.xp) ? cloudStats.xp : 0;
           const shouldHydrate =
             switchedAccount ||
             (!hasPendingLocalSync &&
-              cloudStats &&
-              typeof cloudStats.xp === 'number' &&
-              cloudStats.xp >= (userStats.xp || 0));
+              Boolean(cloudStats) &&
+              cloudXp >= (userStats.xp || 0));
+
+          // Restaurar el progreso que vive fuera de userStats (afinador y contadores de insignias, que solo crecen).
+          // La fecha de racha solo acompaña a la racha de la nube cuando esta se adopta, para no desparejarlas.
+          const restoredLocalProgress = mergeSyncedLocalProgress(parsed.localProgress, {
+            includeStreakDate: Boolean(shouldHydrate && cloudStats),
+          });
 
           if (shouldHydrate && cloudStats) {
             if (typeof cloudStats.streakFreezes === 'number') {
@@ -213,7 +230,9 @@ export function useCloudProgressSync({
                 name: chosenName,
                 avatarUrl: chosenAvatar,
                 vocalRange: chosenRange,
-                xp: typeof cloudStats.xp === 'number' ? cloudStats.xp : 0,
+                xp: cloudXp,
+                // Sin heredar lo gastado por otra cuenta ni por un saldo local que se acaba de descartar
+                xpSpent: typeof cloudStats.xpSpent === 'number' ? cloudStats.xpSpent : 0,
                 level: cloudStats.level || 1,
                 streak: cloudStats.streak || 0,
               };
@@ -242,6 +261,10 @@ export function useCloudProgressSync({
               localStorage.setItem('laclave_vocal_range_classification', parsed.vocalRangeClassification);
             }
             if (parsed.voiceGender) localStorage.setItem('laclave_voice_gender', parsed.voiceGender);
+          }
+
+          if (restoredLocalProgress) {
+            window.dispatchEvent(new Event(LOCAL_PROGRESS_HYDRATED_EVENT));
           }
         } else if (switchedAccount) {
           onResetLocalState(sessionUserName);
@@ -294,6 +317,14 @@ export function useCloudProgressSync({
 
     return () => clearTimeout(timeout);
   }, [userStats, isOnline, syncToCloud]);
+
+  // Cierre de sesión: esperar el envío en curso y mandar el estado más reciente antes de borrar lo local
+  useEffect(() => {
+    return registerProgressFlusher(async () => {
+      await mutationQueue.enqueue(async () => {});
+      await syncToCloud(false);
+    });
+  }, [syncToCloud]);
 
   // Immediate force sync on explicit user profile/settings save
   useEffect(() => {

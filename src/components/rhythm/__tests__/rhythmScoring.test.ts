@@ -82,6 +82,12 @@ for (const diff of ['Fácil', 'Medio', 'Difícil', 'Maestro'] as const) {
     const beatMs = (60 / cfg.bpm) * 1000;
     const { perfectWindow, inTimeWindow } = getMetronomeWindows(beatMs);
 
+    // La guía solo puede enseñar golpes sobre el pulso: un contratiempo imitado fielmente reprobaría
+    cfg.pattern.forEach((p, i) => {
+      const off = Math.abs(p.time - Math.round(p.time / beatMs) * beatMs);
+      assert(off <= 2, `${diff} level ${lvl} hit ${i + 1} (${p.time}ms) is ${off.toFixed(1)}ms off the pulse`);
+    });
+
     // Golpes precisos sobre pulsos del metrónomo (empezando desde el pulso 2)
     const exactTaps = cfg.pattern.map((p, i) => ({
       time: (2 + i) * beatMs,

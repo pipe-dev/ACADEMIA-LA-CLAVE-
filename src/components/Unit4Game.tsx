@@ -106,13 +106,16 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
     flap();
   };
 
+  const saveRecord = (score: number): boolean => {
+    if (score <= recordRef.current) return false;
+    recordRef.current = score;
+    localStorage.setItem(RECORD_KEY, String(score));
+    return true;
+  };
+
   const die = (cause: 'pipe' | 'floor' = 'pipe') => {
     const curScore = scoreRef.current;
-    const newRecord = curScore > recordRef.current;
-    if (newRecord) {
-      recordRef.current = curScore;
-      localStorage.setItem(RECORD_KEY, String(curScore));
-    }
+    const newRecord = saveRecord(curScore);
     setFinalScore(curScore);
     setFinalRecord(recordRef.current);
     setPhaseBoth('dead');
@@ -126,6 +129,7 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
     const canvas = canvasRef.current;
     const w = canvas ? canvas.width : window.innerWidth;
     const h = canvas ? canvas.height : window.innerHeight;
+    saveRecord(scoreRef.current);
     setPhaseBoth('winning');
     unit4Audio.startWin();
     const holeX = p.x + p.w / 2;

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminAuth, getCorsHeaders } from '@/lib/adminAuth';
-import { userDb, computeUserEffectiveStatus } from '@/lib/userDb';
+import { userDb, computeUserEffectiveStatus, DuplicateEmailError } from '@/lib/userDb';
 import { sanitizeString, sanitizeEmail, sanitizeAccessKey } from '@/lib/securityService';
 
 export async function OPTIONS(request: NextRequest) {
@@ -135,6 +135,12 @@ export async function POST(request: NextRequest) {
       },
     }, { headers: getCorsHeaders(request) });
   } catch (err: any) {
+    if (err instanceof DuplicateEmailError) {
+      return NextResponse.json(
+        { error: 'Ya existe un alumno registrado con este correo electronico.' },
+        { status: 409, headers: getCorsHeaders(request) }
+      );
+    }
     console.error('[admin/users POST] Error:', err);
     return NextResponse.json(
       { error: 'Error al crear alumno.' },

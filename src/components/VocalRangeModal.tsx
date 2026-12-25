@@ -76,7 +76,8 @@ export const VocalRangeModal: React.FC<VocalRangeModalProps> = ({
     stablePitchRef.current = { basePitch: 0, smoothedPitch: 0, startTime: 0 };
 
     const ok = await audioService.startMicrophone((pitchHz, volume) => {
-      setCurrentPitch(pitchHz);
+      // En silencio el detector entrega -1: no mostrar una nota inexistente
+      setCurrentPitch(pitchHz > 0 ? pitchHz : null);
 
       // Filter plausible human singing frequencies and minimum volume
       if (pitchHz > 50 && pitchHz < 1200 && volume > 0.008) {
