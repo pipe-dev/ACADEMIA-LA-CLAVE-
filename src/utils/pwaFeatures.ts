@@ -5,11 +5,29 @@ import { isStreakLitToday } from './streakPrompt';
 
 let wakeLockSentinel: any = null;
 
+const WAKE_LOCK_PREF_KEY = 'laclave_wake_lock_enabled';
+
+/** Preferencia de Ajustes: activada salvo que el usuario la apague */
+export function isScreenWakeLockWanted(): boolean {
+  try {
+    return localStorage.getItem(WAKE_LOCK_PREF_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setScreenWakeLockWanted(wanted: boolean): void {
+  try {
+    localStorage.setItem(WAKE_LOCK_PREF_KEY, String(wanted));
+  } catch {}
+}
+
 /**
  * 1. Screen Wake Lock API
  * Prevents mobile screens from turning off while practicing piano, tuner, or singing
  */
 export async function enableScreenWakeLock(): Promise<boolean> {
+  if (!isScreenWakeLockWanted()) return false;
   if ('wakeLock' in navigator) {
     try {
       if (wakeLockSentinel && !wakeLockSentinel.released) {

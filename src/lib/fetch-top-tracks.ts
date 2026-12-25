@@ -15,7 +15,7 @@ export interface TopTracksResponse {
 export function cleanTrackTitle(title: string): string {
   return (title || '')
     .replace(/\s*\(feat\..*?\)/i, '')
-    .replace(/\s*\[feat\..*?\)/i, '')
+    .replace(/\s*\[feat\..*?\]/i, '')
     .replace(/\s*\(en vivo.*?\)/i, '')
     .replace(/\s*\(live.*?\)/i, '')
     .trim();

@@ -354,7 +354,11 @@ export default function MainApp() {
           setShowUnit3Celebration(false);
           handleContinueToUnit4();
         }}
-        onCloseVoiceEval={() => setIsVoiceEvalOpen(false)}
+        onCloseVoiceEval={() => {
+          setIsVoiceEvalOpen(false);
+          // Las insignias de la evaluación de voz se entregan al cerrarla, no en el siguiente cambio de progreso
+          handleUpdateStats({});
+        }}
         onOpenVocalRangeModal={() => setIsVocalRangeOpen(true)}
         onCloseVocalRange={() => setIsVocalRangeOpen(false)}
         onCloseStore={() => setIsStoreOpen(false)}

@@ -766,11 +766,21 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       }
     };
 
+    // El menú inferior cambia de pestaña en pointerdown, antes del click: se frena aquí y el click abre la confirmación
+    const handleCapturePointerDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('#tour-bottom-nav')) {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    };
+
     window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('pointerdown', handleCapturePointerDown, { capture: true });
     document.addEventListener('click', handleCaptureClick, { capture: true });
 
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('pointerdown', handleCapturePointerDown, { capture: true });
       document.removeEventListener('click', handleCaptureClick, { capture: true });
     };
   }, [Boolean(selectedTrack), engine.isFinished]);

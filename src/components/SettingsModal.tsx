@@ -15,6 +15,8 @@ import {
   triggerHapticFeedback,
   shareUserAchievement,
   isScreenWakeLockActive,
+  isScreenWakeLockWanted,
+  setScreenWakeLockWanted,
 } from '../utils/pwaFeatures';
 import { logger, LogEntry } from '../utils/logger';
 import {
@@ -103,7 +105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [offlineDownloaded, setOfflineDownloaded] = useState<boolean>(() => isContentCachedLocally());
   const [queueCount, setQueueCount] = useState<number>(() => getOfflineQueue().length);
   const [syncing, setSyncing] = useState<boolean>(false);
-  const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => true);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(isScreenWakeLockWanted);
 
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -161,6 +163,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleToggleWakeLock = async () => {
+    setScreenWakeLockWanted(!wakeLockActive);
     if (wakeLockActive) {
       await disableScreenWakeLock();
       setWakeLockActive(false);

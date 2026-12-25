@@ -110,7 +110,7 @@ export function startAcademiaTour(onFinish?: () => void) {
       element: '#tour-header-streak',
       popover: {
         title: 'Fuego de Racha Diaria',
-        description: 'Cantar al menos 5 minutos al día mantiene encendida tu llama de racha. Entre más días consecutivos practiques, mayores serán tus medallas y multiplicadores de XP.',
+        description: 'Cantar al menos 5 minutos al día mantiene encendida tu llama de racha. Entre más días consecutivos practiques, mayores serán tus medallas.',
         side: 'bottom',
         align: 'end',
       },
@@ -365,7 +365,7 @@ export function startProgresoTour(onFinish?: () => void) {
       element: '#tour-progreso-goal',
       popover: {
         title: 'Meta Diaria de Práctica',
-        description: 'Configura tus minutos de entrenamiento diario (10, 15 o 30 minutos). El círculo se irá llenando a medida que practiques lecciones o canciones.',
+        description: 'Configura tus minutos de entrenamiento diario (10, 15, 30 o 60 minutos). El círculo se irá llenando a medida que practiques lecciones o canciones.',
         side: 'bottom',
         align: 'center',
       },
@@ -383,7 +383,7 @@ export function startProgresoTour(onFinish?: () => void) {
       element: '#tour-progreso-badges',
       popover: {
         title: 'Insignias y Medallas de Canto',
-        description: 'Colecciona más de 50 medallas especiales desbloqueables por afinar notas difíciles, mantener rachas largas y superar evaluaciones.',
+        description: 'Colecciona 50 medallas especiales desbloqueables por afinar notas difíciles, mantener rachas largas y superar evaluaciones.',
         side: 'top',
         align: 'center',
       },
@@ -433,8 +433,10 @@ export function startProgresoTour(onFinish?: () => void) {
  * Disparador inteligente por sección:
  * Ejecuta el tour correspondiente a la pestaña activa solo si el usuario no lo ha completado antes,
  * o forzosamente si se invoca de manera manual desde Ajustes.
+ * Devuelve cómo cancelarlo: si se cambia de pestaña antes de que abra, saldría sobre otra
+ * sección, sin sus elementos, y quedaría marcado como visto.
  */
-export function triggerSectionTour(tab: TabType, isManual = false) {
+export function triggerSectionTour(tab: TabType, isManual = false): (() => void) | undefined {
   if (typeof window === 'undefined') return;
   if (tab === 'racha') return;
 
@@ -444,7 +446,7 @@ export function triggerSectionTour(tab: TabType, isManual = false) {
   }
 
   // Esperar a que React monte los componentes de la vista en el DOM
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     if (isTourActive()) return;
 
     switch (tab) {
@@ -462,6 +464,7 @@ export function triggerSectionTour(tab: TabType, isManual = false) {
         break;
     }
   }, 250);
+  return () => clearTimeout(timer);
 }
 
 /**

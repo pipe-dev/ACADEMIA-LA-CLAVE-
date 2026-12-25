@@ -155,7 +155,7 @@ export async function fetchLyrics(titleOrQuery: string, artist?: string): Promis
           const parsed = JSON.parse(cached);
           // Si el caché tiene letra sincronizada válida, aceptarlo de inmediato
           if (parsed && parsed.syncedLyrics && parsed.parsedLyrics?.length > 0 && scoreLyricCandidate(title, cleanArtist, parsed) > 0) {
-            return parsed;
+            return { ...parsed, parsedLyrics: parseSyncedLyrics(parsed.syncedLyrics) };
           } else {
             // Si el caché solo tenía letra estática, purgarlo para reintentar obtener letra sincronizada
             localStorage.removeItem(cacheKey);
@@ -274,25 +274,18 @@ function parseSyncedLyrics(syncedLyrics: string): LyricLine[] {
   const lines = syncedLyrics.split('\n');
   const result: LyricLine[] = [];
 
-  const timeRegex = /\[(\d{2}):(\d{2}\.\d{2,3})\]/;
+  // Un verso repetido puede traer varias marcas seguidas: "[00:10.00][01:20.00] coro"
+  const stampsRegex = /^(?:\s*\[\d{2,3}:\d{2}(?:\.\d{1,3})?\])+/;
 
   for (const line of lines) {
-    const match = timeRegex.exec(line);
-    if (match) {
-      const minutes = parseInt(match[1], 10);
-      const seconds = parseFloat(match[2]);
-      const timeInSeconds = (minutes * 60) + seconds;
-      
-      const text = line.replace(timeRegex, '').trim();
-      
-      if (text) {
-        result.push({
-          time: timeInSeconds,
-          text
-        });
-      }
+    const stamps = stampsRegex.exec(line)?.[0];
+    if (!stamps) continue;
+    const text = line.slice(stamps.length).trim();
+    if (!text) continue;
+    for (const [, minutes, seconds] of stamps.matchAll(/\[(\d+):([\d.]+)\]/g)) {
+      result.push({ time: parseInt(minutes, 10) * 60 + parseFloat(seconds), text });
     }
   }
 
-  return result;
+  return result.sort((a, b) => a.time - b.time);
 }

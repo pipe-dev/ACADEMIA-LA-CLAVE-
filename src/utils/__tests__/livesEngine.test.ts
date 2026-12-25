@@ -85,6 +85,15 @@ const after100m = calculatePassiveRecharge(deducted2, now + 5 * RECHARGE_INTERVA
 assert(after100m.lives === 5, 'Lives capped at 5');
 assert(after100m.lastLifeLostAt === null, 'lastLifeLostAt is null');
 
+// Marca en el futuro o ausente con vidas pendientes: la recarga vuelve a contar desde ahora
+for (const lastLifeLostAt of [now + 24 * 60 * 60 * 1000, null]) {
+  const healed = calculatePassiveRecharge({ ...mockStats, lives: 2, lastLifeLostAt }, now);
+  assert(healed.lives === 2 && healed.lastLifeLostAt === now, 'Recharge restarts from now');
+  assert(calculatePassiveRecharge(healed, now + RECHARGE_INTERVAL_MS).lives === 3, 'Recharge works again after 20 mins');
+}
+const fullStats = { ...mockStats, lives: 5, lastLifeLostAt: null, lifePurchaseCount: 0, hasUsedCourtesySong: false };
+assert(calculatePassiveRecharge(fullStats, now) === fullStats, 'Full lives stay untouched');
+
 // 6. applyLifePurchase
 const lowXpStats = { ...deducted1, xp: 20 };
 const purchaseFail = applyLifePurchase(lowXpStats);

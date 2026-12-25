@@ -642,7 +642,8 @@ export function useVocalRemover(initialVideoId?: string) {
         // En iOS Safari, cuando el micrófono se activa con getUserMedia, el navegador
         // interrumpe y pausa forzosamente los elementos <audio>. Si el usuario NO pausó
         // la música deliberadamente, restauramos la reproducción al instante.
-        if (!isUserPausedRef.current && !isFinishedRef.current) {
+        // Al terminar también llega 'pause' (antes de 'ended'): reanudar ahí reiniciaría la canción.
+        if (!isUserPausedRef.current && !isFinishedRef.current && !audio.ended) {
           const ctx = audioContextRef.current || audioService.getPlaybackContext();
           if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
             ctx.resume().catch(() => {});

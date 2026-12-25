@@ -118,14 +118,18 @@ export function useGlobalAppListeners({
   // Trigger onboarding tour for active tab if user hasn't seen it yet
   useEffect(() => {
     if (showSplash) return;
+    let cancelTour: (() => void) | undefined;
     const timer = setTimeout(() => {
       try {
-        triggerSectionTour(activeTab, false);
+        cancelTour = triggerSectionTour(activeTab, false);
       } catch (err) {
         console.warn('[Tour] Ignored section tour initialization error:', err);
       }
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      cancelTour?.();
+    };
   }, [showSplash, activeTab]);
 
   const pwaInstall = usePwaInstall();

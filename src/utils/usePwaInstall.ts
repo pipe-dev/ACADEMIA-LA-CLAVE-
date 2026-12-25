@@ -31,7 +31,11 @@ export function usePwaInstall() {
 
     // Detect iOS
     const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
+    // iPadOS se presenta como Mac: se distingue por la pantalla táctil
+    setIsIOS(
+      /iphone|ipad|ipod/.test(userAgent) ||
+        (window.navigator.maxTouchPoints > 1 && userAgent.includes('macintosh'))
+    );
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();

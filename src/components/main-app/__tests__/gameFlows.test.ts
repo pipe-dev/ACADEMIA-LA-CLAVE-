@@ -209,6 +209,67 @@ async function run() {
   assert.equal(contralto.vocalRange, 'Contralto');
   assert.deepEqual(contralto.vocalRangeData, measured);
 
+  // 5. Karaoke en pausa: el botón del micrófono solo cambia la preferencia y no se puntúa sin música
+  storage.clear();
+  const { audioService } = await import('../../../utils/audioService');
+  const { useKaraokeEngine } = await import('../../practica/useKaraokeEngine');
+  let micRequests = 0;
+  define('navigator', { onLine: true, userAgent: 'test', mediaDevices: {} });
+  (audioService as any).acquireMicrophoneStream = async () => {
+    micRequests++;
+    throw new Error('sin micrófono');
+  };
+  define('requestAnimationFrame', () => 0);
+  define('cancelAnimationFrame', noop);
+  const karaoke = mount(() => useKaraokeEngine({ selectedTrack: null, isCourtesySongActive: false }));
+  assert.equal(karaoke.current.isMicEnabled, true);
+  await karaoke.current.toggleMic();
+  assert.equal(micRequests, 0, 'en pausa no debe encender el micrófono');
+  assert.equal(karaoke.current.isMicEnabled, false);
+  await karaoke.current.toggleMic();
+  assert.equal(karaoke.current.isMicEnabled, true);
+  for (let i = 0; i < 30; i++) karaoke.current.handleHitUpdate(true);
+  assert.equal(karaoke.current.score, 0, 'en pausa no debe sumar puntos');
+
+  // 6. Con la canción ya evaluada, el micrófono no vuelve a grabar encima
+  karaoke.current.hasCompletedRef.current = true;
+  karaoke.current.setIsPlaying(true);
+  await karaoke.current.toggleMic();
+  assert.equal(micRequests, 0, 'escuchando la grabación no debe encender el micrófono');
+
+  // 7. Apagar "pantalla encendida" se respeta al volver a la app
+  const pwa = await import('../../../utils/pwaFeatures');
+  let locks = 0;
+  define('navigator', { wakeLock: { request: async () => (locks++, Object.assign(new EventTarget(), { released: false })) } });
+  pwa.setScreenWakeLockWanted(false);
+  assert.equal(await pwa.enableScreenWakeLock(), false);
+  assert.equal(locks, 0);
+  pwa.setScreenWakeLockWanted(true);
+  assert.equal(await pwa.enableScreenWakeLock(), true);
+
+  // 8. Cambiar de pestaña antes de que abra el tutorial lo cancela sin darlo por visto
+  const { triggerSectionTour, TOUR_KEYS } = await import('../../../utils/tour');
+  let tours = 0;
+  define('document', Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: () => null }));
+  window.addEventListener('laclave_tour_section_started', () => tours++);
+  triggerSectionTour('progreso')!();
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(tours, 0);
+  assert.equal(storage.has(TOUR_KEYS.progreso), false);
+
+  // 9. Letra con versos repetidos: cada marca es una línea y quedan en orden
+  const { fetchLyrics } = await import('../../../lib/fetch-lyrics');
+  (window as any).location = { origin: '' };
+  const syncedLyrics = '[00:10.00][01:20.50] Coro\n[00:30.00] Verso\n[00:40.00]';
+  define('fetch', async () => ({ ok: true, json: async () => [{ trackName: 'Tema', artistName: 'Artista', syncedLyrics }] }));
+  assert.deepEqual((await fetchLyrics('Tema', 'Artista'))!.parsedLyrics, [
+    { time: 10, text: 'Coro' },
+    { time: 30, text: 'Verso' },
+    { time: 80.5, text: 'Coro' },
+  ]);
+  const { cleanTrackTitle } = await import('../../../lib/fetch-top-tracks');
+  assert.equal(cleanTrackTitle('Tema [feat. Otro]'), 'Tema');
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

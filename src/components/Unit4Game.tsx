@@ -283,10 +283,12 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
           bird.vy = 0;
         }
         const fy = floorY(height);
+        let crashed = false;
         if (bird.birdY + BIRD_R(height) >= fy) {
           bird.birdY = fy - BIRD_R(height);
           bird.vy = Math.min(bird.vy, 0);
           die('floor');
+          crashed = true;
         }
 
         if (!milestoneReachedRef.current) {
@@ -298,7 +300,8 @@ export const Unit4Game: React.FC<Unit4GameProps> = ({ onExit }) => {
           }
         }
 
-        updatePlayingObstacles({
+        // Ya cayó al suelo: un tubo en el mismo cuadro no debe contar otra derrota
+        if (!crashed) updatePlayingObstacles({
           width,
           height,
           sp,

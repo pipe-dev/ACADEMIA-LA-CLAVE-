@@ -41,7 +41,13 @@ export function useLivesState({
       const current = statsRef.current;
       if ((current.lives ?? MAX_LIVES) >= MAX_LIVES) return;
       const recharged = calculatePassiveRecharge(current);
-      if ((recharged.lives ?? 0) > (current.lives ?? 0)) {
+      const gained = (recharged.lives ?? 0) - (current.lives ?? 0);
+      if (gained <= 0 && recharged !== current) {
+        // Marca de recarga ausente o en el futuro: ya corregida, solo falta guardarla
+        statsRef.current = recharged;
+        setUserStats((prev) => calculatePassiveRecharge(prev));
+      }
+      if (gained > 0) {
         statsRef.current = recharged;
         setUserStats((prev) =>
           (prev.lives ?? MAX_LIVES) >= MAX_LIVES ? prev : calculatePassiveRecharge(prev)
@@ -49,8 +55,8 @@ export function useLivesState({
         audioService.playHeartGainedSound();
         addToast({
           type: 'heart',
-          title: '¡Vida regenerada!',
-          description: `Recuperaste 1 vida de forma pasiva (${recharged.lives}/${MAX_LIVES})`,
+          title: gained > 1 ? '¡Vidas regeneradas!' : '¡Vida regenerada!',
+          description: `Recuperaste ${gained} ${gained > 1 ? 'vidas' : 'vida'} de forma pasiva (${recharged.lives}/${MAX_LIVES})`,
         });
       }
     };

@@ -67,10 +67,16 @@ export function calculatePassiveRecharge(
         hasUsedCourtesySong: false
       };
     }
-    return stats;
+    // Faltan vidas pero no hay desde cuándo contar: empezar ahora para que la recarga no quede detenida
+    return currentLives < MAX_LIVES ? { ...stats, lastLifeLostAt: now } : stats;
   }
 
-  const elapsed = Math.max(0, now - lastLostAt);
+  // Marca en el futuro (se corrigió el reloj del teléfono): la recarga esperaría hasta esa fecha
+  if (lastLostAt > now) {
+    return { ...stats, lastLifeLostAt: now };
+  }
+
+  const elapsed = now - lastLostAt;
   const livesToRecharge = Math.floor(elapsed / RECHARGE_INTERVAL_MS);
 
   if (livesToRecharge <= 0) {
