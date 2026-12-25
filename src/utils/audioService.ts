@@ -719,6 +719,24 @@ class AudioService {
     }
   }
 
+  /** Corta la nota de playFrequency que esté sonando o pendiente de sonar */
+  public stopFrequency(): void {
+    this.currentPlayRequestId++;
+    if (!this.ctx || !this.activeFrequencyNodes) return;
+    const now = this.ctx.currentTime;
+    const { osc, oscHarmonic, gain, harmGain } = this.activeFrequencyNodes;
+    this.activeFrequencyNodes = null;
+    try {
+      for (const node of [gain, harmGain]) {
+        node.gain.cancelScheduledValues(now);
+        node.gain.setValueAtTime(node.gain.value, now);
+        node.gain.linearRampToValueAtTime(0.0001, now + 0.03);
+      }
+      osc.stop(now + 0.035);
+      oscHarmonic.stop(now + 0.035);
+    } catch {}
+  }
+
   /**
    * Play safe soft metallic ding sound for interactive task completion and button feedback
    */
@@ -2365,6 +2383,14 @@ class AudioService {
     }
   }
 
+  /** Con el micrófono abierto la lluvia y sus acordes calla: si no, se detectarían como voz */
+  public setAmbientDucked(ducked: boolean): void {
+    if (!this.isAmbientOn || !this.ctx || !this.ambientGain) return;
+    const now = this.ctx.currentTime;
+    this.ambientGain.gain.cancelScheduledValues(now);
+    this.ambientGain.gain.setTargetAtTime(ducked ? 0.0001 : 0.2, now, ducked ? 0.1 : 0.5);
+  }
+
   /**
    * Stop synthesized ambient nature soundscape
    */
@@ -2382,6 +2408,8 @@ class AudioService {
       }
       if (this.ctx && this.ambientGain) {
         const now = this.ctx.currentTime;
+        this.ambientGain.gain.cancelScheduledValues(now);
+        this.ambientGain.gain.setValueAtTime(this.ambientGain.gain.value, now);
         this.ambientGain.gain.linearRampToValueAtTime(0.0001, now + 1.0); // smooth 1s fade out
 
         if (this.ambientStopTimer) {

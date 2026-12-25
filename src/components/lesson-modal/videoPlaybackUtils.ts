@@ -4,6 +4,12 @@ import { LessonNode } from '../../types';
 // Persistent map storing playback positions across node views
 export const nodeVideoPlaybackTimes = new Map<string, number>();
 
+/** Guarda por dónde iba el video; terminado se olvida, para que al reabrirlo empiece desde el principio */
+export const rememberPlaybackTime = (nodeId: string, time: number, finished: boolean) => {
+  if (finished) nodeVideoPlaybackTimes.delete(nodeId);
+  else nodeVideoPlaybackTimes.set(nodeId, time);
+};
+
 export const unlockOrientation = async () => {
   try {
     if (document.fullscreenElement) {

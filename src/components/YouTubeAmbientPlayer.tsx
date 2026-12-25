@@ -115,7 +115,10 @@ export const YouTubeAmbientPlayer: React.FC<YouTubeAmbientPlayerProps> = ({ isPl
       }
     }
 
+    let cancelled = false;
     const initPlayer = () => {
+      // Se apagó antes de que cargara YouTube: crear el reproductor ahora dejaría música imposible de apagar
+      if (cancelled) return;
       if (window.YT && window.YT.Player && !playerRef.current) {
         try {
           playerRef.current = new window.YT.Player('yt-ambient-audio-frame', {
@@ -175,6 +178,7 @@ export const YouTubeAmbientPlayer: React.FC<YouTubeAmbientPlayerProps> = ({ isPl
     }
 
     return () => {
+      cancelled = true;
       clearFadeInterval();
       if (playerRef.current && typeof playerRef.current.destroy === 'function') {
         try {

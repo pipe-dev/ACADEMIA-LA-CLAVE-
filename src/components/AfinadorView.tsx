@@ -112,6 +112,8 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
   useEffect(() => {
     if (userStats.vocalRangeData) {
       setEffectiveRangeData(userStats.vocalRangeData);
+      // El rango puede llegar de la nube con la vista abierta: la voz de referencia debe ser la del mismo género
+      if (userStats.vocalRangeData.gender) setGender(userStats.vocalRangeData.gender);
       setIsRangeRequiredModalOpen(false);
     }
   }, [userStats.vocalRangeData]);
@@ -361,7 +363,11 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
     return (
       <TunerSubViewsOrchestrator
         activeSubView={activeSubView}
-        onClose={() => setActiveSubView(null)}
+        onClose={() => {
+          // Las insignias de la evaluación de voz se entregan al cerrarla
+          if (activeSubView === 'evaluacion') onUpdateStats?.({});
+          setActiveSubView(null);
+        }}
         onGrantXp={(amount) => {
           if (onUpdateStats) {
             onUpdateStats({ xp: latestXpRef.current + amount });

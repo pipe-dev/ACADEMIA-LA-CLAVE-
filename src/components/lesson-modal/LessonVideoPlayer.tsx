@@ -7,6 +7,7 @@ import { audioService } from '../../utils/audioService';
 import { VideoPlayerControls } from './VideoPlayerControls';
 import {
   nodeVideoPlaybackTimes,
+  rememberPlaybackTime,
   unlockOrientation,
   fireVideoConfetti,
   getTargetLoopCount,
@@ -115,6 +116,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       }
     } else {
       hasFinishedVideoRef.current = true;
+      nodeVideoPlaybackTimes.delete(node.id);
       setIsPlaying(false);
       audioService.playLessonCompleteSound();
       audioService.vibrate([40, 60, 40, 100]);
@@ -359,7 +361,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
             if (typeof time === 'number' && !isNaN(time)) {
               setCurrentTime(time);
               if (time > 0.5) {
-                nodeVideoPlaybackTimes.set(node.id, time);
+                rememberPlaybackTime(node.id, time, hasFinishedVideoRef.current);
               }
 
               if (node.id === 'u1-node1' || node.title?.includes('Introducción al Canto')) {
@@ -522,7 +524,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       try {
         const t = playerRef.current.getCurrentTime?.();
         if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-          nodeVideoPlaybackTimes.set(node.id, t);
+          rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
         }
         playerRef.current.pauseVideo?.();
         playerRef.current.mute?.();
@@ -546,7 +548,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            nodeVideoPlaybackTimes.set(node.id, t);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
           }
           playerRef.current.pauseVideo?.();
           playerRef.current.mute?.();
@@ -563,7 +565,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            nodeVideoPlaybackTimes.set(node.id, t);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
           }
           playerRef.current.pauseVideo?.();
         } catch {}
@@ -582,7 +584,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            nodeVideoPlaybackTimes.set(node.id, t);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
           }
           playerRef.current.pauseVideo?.();
           playerRef.current.stopVideo?.();

@@ -83,6 +83,9 @@ export class VoicePlaybackService {
   }
 
   public stopActiveSound(): void {
+    // Una nota que aún se está cargando tampoco debe sonar después de detenerla
+    this.currentPlayRequestId++;
+    audioService.stopFrequency();
     const ctx = this.getAudioContext();
     if (this.currentGainNode && ctx) {
       try {
@@ -167,11 +170,11 @@ export class VoicePlaybackService {
     // el micrófono capture la nota de prueba desde los altavoces del celular y la califique como cantada
     audioService.pauseMicrophoneForPlayback(2000);
 
-    // 1. Token de cancelación único por pulsación
-    const requestId = ++this.currentPlayRequestId;
-
-    // Detener de inmediato cualquier nota anterior
+    // 1. Detener de inmediato cualquier nota anterior
     this.stopActiveSound();
+
+    // Token de cancelación único por pulsación
+    const requestId = ++this.currentPlayRequestId;
 
     let ctx = this.getAudioContext();
     if (!ctx) return;

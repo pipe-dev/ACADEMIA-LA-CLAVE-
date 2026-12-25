@@ -270,6 +270,62 @@ async function run() {
   const { cleanTrackTitle } = await import('../../../lib/fetch-top-tracks');
   assert.equal(cleanTrackTitle('Tema [feat. Otro]'), 'Tema');
 
+  // 10. Video terminado: al reabrir la lección empieza desde el principio
+  const { rememberPlaybackTime, nodeVideoPlaybackTimes } = await import('../../lesson-modal/videoPlaybackUtils');
+  rememberPlaybackTime('n', 40, false);
+  assert.equal(nodeVideoPlaybackTimes.get('n'), 40);
+  rememberPlaybackTime('n', 299, true);
+  assert.equal(nodeVideoPlaybackTimes.has('n'), false);
+
+  // 11. Reto de estabilidad: el tiempo de aceptar el permiso no gasta los 10 segundos
+  const { useStabilityEngine } = await import('../../stability/useStabilityEngine');
+  let clock = 1000;
+  let frame: () => void = noop;
+  let allowMic: (ok: boolean) => void = noop;
+  define('performance', { now: () => clock });
+  define('requestAnimationFrame', (fn: () => void) => ((frame = fn), 1));
+  define('fetch', async () => ({ ok: false }));
+  (audioService as any).startMicrophone = () => new Promise((done) => (allowMic = done));
+  const stability = mount(() => useStabilityEngine({ isOpen: true }));
+  const starting = stability.current.startChallenge();
+  clock += 8000;
+  allowMic(true);
+  await starting;
+  clock += 5000;
+  frame();
+  assert.equal(stability.current.phase, 'singing');
+  assert.equal(stability.current.timeLeft, 5);
+  clock += 5000;
+  frame();
+  assert.equal(stability.current.phase, 'results');
+
+  // 12. Una nota que seguía cargando no suena después de detenerla
+  const { voicePlayback } = await import('../../../utils/voicePlaybackService');
+  let sounded = 0;
+  const param = new Proxy({}, { get: () => noop });
+  const audioNode = () => new Proxy({ start: () => sounded++ } as any, { get: (t, k) => t[k] ?? (k === 'gain' ? param : noop) });
+  (audioService as any).getAudioContext = () => ({
+    state: 'running',
+    currentTime: 0,
+    decodeAudioData: async () => ({ duration: 1 }),
+    createBufferSource: () => new Proxy(audioNode(), { get: (t, k) => (k === 'playbackRate' ? param : t[k]) }),
+    createGain: audioNode,
+    createDynamicsCompressor: () => new Proxy({}, { get: (_, k) => (k === 'connect' ? noop : param) }),
+  });
+  let finishDownload: () => void = noop;
+  define('fetch', () => new Promise((done) => (finishDownload = () => done({ ok: true, arrayBuffer: async () => null }))));
+  const note = { midi: 60, frequency: 261.63 };
+  const cancelledNote = voicePlayback.playVoiceNote(note, 'femenino');
+  voicePlayback.stopActiveSound();
+  finishDownload();
+  await cancelledNote;
+  assert.equal(sounded, 0, 'la nota cancelada no debe sonar');
+  const heardNote = voicePlayback.playVoiceNote(note, 'femenino');
+  finishDownload();
+  await heardNote;
+  assert.equal(sounded, 1, 'la nota sin cancelar sí suena');
+  audioService.stopMicrophone();
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

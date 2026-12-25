@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { audioService } from '../../utils/audioService';
+import { subscribeMicActive } from '../../utils/micEvents';
 
 export function useThemeAndZen() {
   // Dark Mode state
@@ -45,6 +46,11 @@ export function useThemeAndZen() {
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!ambientSound) return;
+    return subscribeMicActive((active) => audioService.setAmbientDucked(active));
+  }, [ambientSound]);
 
   useEffect(() => {
     localStorage.setItem('laclave_dark_mode', String(darkMode));

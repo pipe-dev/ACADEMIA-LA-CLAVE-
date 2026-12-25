@@ -278,6 +278,13 @@ export function useStabilityEngine({
       return;
     }
 
+    // Los 10 segundos empiezan con el micrófono abierto, no mientras se acepta el permiso
+    const listeningSince = performance.now();
+    challengeStartTimeRef.current = listeningSince;
+    lastFrameTimeRef.current = listeningSince;
+    lastStateUpdateRef.current = listeningSince;
+    lastPointTimeRef.current = listeningSince;
+
     const loop = () => {
       if (!isMountedRef.current || startSessionTokenRef.current !== sessionToken) return;
       const currentTime = performance.now();
