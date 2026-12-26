@@ -79,6 +79,7 @@ export interface LessonNode {
   audioPitchTarget?: number; // target frequency in Hz for pitch quiz
   isDownloaded?: boolean;
   youtubeId?: string;
+  isVertical?: boolean; // video en formato Short: se ve con el teléfono en vertical
   duration?: string;
   loopCount?: number;
 }

@@ -304,7 +304,7 @@ const AcademiaViewComponent: React.FC<AcademiaViewProps> = ({
   };
 
   return (
-    <div className="pb-6 pt-1 px-4 max-w-lg mx-auto space-y-6 animate-fadeIn relative">
+    <div className="academia-mapa pb-6 pt-1 px-4 max-w-lg mx-auto space-y-6 animate-fadeIn relative">
       {/* Telaraña decorativa debajo del header al lado superior izquierdo */}
       <SpiderWebCorner className="absolute -top-7 -left-4 w-[76px] h-[76px] sm:w-[84px] sm:h-[84px] pointer-events-none z-0" />
       {/* Welcome Rotating Greeting Banner */}

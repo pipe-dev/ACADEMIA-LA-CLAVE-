@@ -12,6 +12,7 @@ import {
   unlockOrientation,
   fireVideoConfetti,
   getTargetLoopCount,
+  getEarnedLeadSeconds,
   attemptAutoPlay
 } from './videoPlaybackUtils';
 
@@ -49,6 +50,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   const [node1CompletedTriggered, setNode1CompletedTriggered] = useState<boolean>(false);
   const [showControls, setShowControls] = useState<boolean>(true);
   const [loopToastMsg, setLoopToastMsg] = useState<string | null>(null);
+  const [earnedMsgVisible, setEarnedMsgVisible] = useState<boolean>(false);
 
   const playerRef = useRef<any>(null);
   const videoContainerRef = useRef<HTMLDivElement>(null);
@@ -62,6 +64,8 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   const currentLoopRef = useRef<number>(1);
   const loopTriggerLockRef = useRef<boolean>(false);
   const hasFinishedVideoRef = useRef<boolean>(false);
+  // Faltan pocos segundos: la lección ya está ganada aunque el video siga
+  const lessonEarnedRef = useRef<boolean>(false);
   const lastProgressTimeRef = useRef<number>(0);
   const actionTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   // Lección terminada cuyo guardado espera la animación final: se entrega aunque el alumno salga antes
@@ -85,6 +89,22 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
     }, ms);
     actionTimersRef.current.push(id);
   }, []);
+
+  // Estas dos lecciones terminan en cuestionario o diagnóstico, no al acabar el video
+  const endsWithVideo =
+    node.id !== 'u1-node1' && node.id !== 'u1-node7' &&
+    !node.title?.includes('Introducción al Canto') && !node.title?.includes('Fisiología Vocal');
+
+  const handleLessonEarned = useCallback(() => {
+    if (lessonEarnedRef.current || hasFinishedVideoRef.current) return;
+    lessonEarnedRef.current = true;
+    // Se entrega al volver a la Academia, donde se ve el desbloqueo: al acabar el video o si sale antes
+    pendingCompletionRef.current = { nodeId: node.id, xpReward: node.xpReward };
+    audioService.playSoftDing();
+    fireVideoConfetti(confettiCanvasRef.current, 60);
+    setEarnedMsgVisible(true);
+    scheduleActionTimer(() => setEarnedMsgVisible(false), 3000);
+  }, [node.id, node.xpReward, scheduleActionTimer]);
 
   const handleLoopOrComplete = useCallback((isManual: boolean = false) => {
     if (hasFinishedVideoRef.current) return;
@@ -153,11 +173,12 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       } else {
         userRequestedPlayRef.current = false;
         pendingCompletionRef.current = { nodeId: node.id, xpReward: node.xpReward };
+        // Ya celebrada en los últimos segundos: volver enseguida, sin la pantalla final de YouTube
         scheduleActionTimer(() => {
           unlockOrientation();
           flushPendingCompletion();
           onClose();
-        }, 2400);
+        }, lessonEarnedRef.current ? 300 : 2400);
       }
     }
   }, [targetLoopCount, node.id, node.title, node.xpReward, flushPendingCompletion, onTransitionToQuiz, onTransitionToVocalDiagnostic, onClose, quizResolved, userRequestedPlayRef, scheduleActionTimer]);
@@ -363,7 +384,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
             if (typeof time === 'number' && !isNaN(time)) {
               setCurrentTime(time);
               if (time > 0.5) {
-                rememberPlaybackTime(node.id, time, hasFinishedVideoRef.current);
+                rememberPlaybackTime(node.id, time, hasFinishedVideoRef.current || lessonEarnedRef.current);
               }
 
               if (node.id === 'u1-node1' || node.title?.includes('Introducción al Canto')) {
@@ -384,7 +405,14 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
 
                 // Detección proactiva de fin o reinicio en videos con bucle o lecciones
                 if (dur > 2) {
-                  const reachedEnd = (time >= dur - 0.75);
+                  if (
+                    endsWithVideo &&
+                    currentLoopRef.current >= targetLoopCount &&
+                    time >= dur - getEarnedLeadSeconds(dur)
+                  ) {
+                    handleLessonEarned();
+                  }
+                  const reachedEnd = (time >= dur - (lessonEarnedRef.current ? 1.2 : 0.75));
                   const wrappedAround = (lastProgressTimeRef.current >= dur - 3.0 && time < 1.5 && time >= 0);
                   if (reachedEnd || wrappedAround) {
                     handleLoopOrComplete();
@@ -400,7 +428,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       }, 500);
     }
     return () => clearInterval(interval);
-  }, [isPlaying, step, node1CompletedTriggered, currentLoop, targetLoopCount, node.id, node.title, node.xpReward, onCompleteNode]);
+  }, [isPlaying, step, node1CompletedTriggered, currentLoop, targetLoopCount, node.id, node.title, node.xpReward, onCompleteNode, endsWithVideo, handleLessonEarned, handleLoopOrComplete]);
 
   const onPlayerReady: YouTubeProps['onReady'] = (event) => {
     playerRef.current = event.target;
@@ -526,7 +554,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
       try {
         const t = playerRef.current.getCurrentTime?.();
         if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-          rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
+          rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current || lessonEarnedRef.current);
         }
         playerRef.current.pauseVideo?.();
         playerRef.current.mute?.();
@@ -550,7 +578,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current || lessonEarnedRef.current);
           }
           playerRef.current.pauseVideo?.();
           playerRef.current.mute?.();
@@ -567,7 +595,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current || lessonEarnedRef.current);
           }
           playerRef.current.pauseVideo?.();
         } catch {}
@@ -586,7 +614,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         try {
           const t = playerRef.current.getCurrentTime?.();
           if (typeof t === 'number' && !isNaN(t) && t > 0.5) {
-            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current);
+            rememberPlaybackTime(node.id, t, hasFinishedVideoRef.current || lessonEarnedRef.current);
           }
           playerRef.current.pauseVideo?.();
           playerRef.current.stopVideo?.();
@@ -652,6 +680,15 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
             <span className="text-xs sm:text-sm font-black text-amber-300 tracking-wider font-mono">
               2X RÁPIDO »
             </span>
+          </div>
+        )}
+
+        {earnedMsgVisible && (
+          <div
+            style={{ top: 'calc(max(env(safe-area-inset-top, 0px), 12px) + 5.5rem)' }}
+            className="absolute left-1/2 -translate-x-1/2 z-40 bg-emerald-600 px-5 py-2.5 rounded-full shadow-lg pointer-events-none select-none animate-fadeIn"
+          >
+            <span className="text-sm font-black text-white whitespace-nowrap">¡Lección completada!</span>
           </div>
         )}
 

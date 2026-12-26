@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react';
 import { voicePlayback } from '../../utils/voicePlaybackService';
 import { audioService } from '../../utils/audioService';
 import { usePracticeActivity } from '../../utils/practiceTime';
@@ -12,6 +12,7 @@ import {
 import {
   evaluateMetronomeTaps,
   getMetronomeFeedback,
+  resolveTapMoment,
 } from './rhythmScoring';
 
 interface UseRhythmEngineParams {
@@ -29,7 +30,8 @@ interface JumpProgress {
   toX: number;
 }
 
-const LOOKAHEAD_MS = 25;
+// Los sonidos se programan con antelación en el reloj del audio: un atasco de la pantalla no los retrasa
+const LOOKAHEAD_MS = 120;
 const JUMP_DURATION_MS = 520;
 
 // Retraso entre que el audio se programa y se oye (alto con audífonos Bluetooth). 0 si el navegador no lo informa.
@@ -416,9 +418,9 @@ export function useRhythmEngine({
       const hitTimer = setTimeout(() => {
         if (!isRunningRef.current) return;
         const remainingMs = Math.max(0, exerciseStartTimeRef.current + audioTime - performance.now());
-        const ctx = voicePlayback.getAudioContext();
+        const ctx = voicePlayback.getRhythmContext();
         const scheduledCtxTime =
-          ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= 45
+          ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= LOOKAHEAD_MS + 20
             ? ctx.currentTime + remainingMs / 1000
             : undefined;
         if (hit.instrument === 'kick') {
@@ -443,7 +445,7 @@ export function useRhythmEngine({
         phaseRef.current = 'playing';
         setPhase('playing');
         triggerBallJump('center');
-        audioService.playSoftDing();
+        audioService.playSoftDing(voicePlayback.getRhythmContext());
       }
     };
 
@@ -463,9 +465,9 @@ export function useRhythmEngine({
         metronomeTimerRef.current = setTimeout(tickBeat, remainingMs - LOOKAHEAD_MS);
         return;
       }
-      const ctx = voicePlayback.getAudioContext();
+      const ctx = voicePlayback.getRhythmContext();
       const scheduledCtxTime =
-        ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= 45
+        ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= LOOKAHEAD_MS + 20
           ? ctx.currentTime + remainingMs / 1000
           : undefined;
 
@@ -547,6 +549,7 @@ export function useRhythmEngine({
       if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
       guideScheduleTimersRef.current.forEach(clearTimeout);
       timeoutsRef.current.forEach(clearTimeout);
+      voicePlayback.releaseRhythmContext();
     };
   }, [autoStart, startExercise]);
 
@@ -578,22 +581,23 @@ export function useRhythmEngine({
   }, [startExercise]);
 
   const handleTap = useCallback(
-    (instrument: 'kick' | 'clap') => {
+    (instrument: 'kick' | 'clap', eventTimeStamp?: number) => {
       if (phaseRef.current !== 'playing' || !isRunningRef.current) return;
       if (userTapsRef.current.length >= pattern.length) return;
 
-      triggerBallJump(instrument);
+      const tappedAt = resolveTapMoment(eventTimeStamp, performance.now());
 
+      // Primero el sonido, que es lo que el alumno espera oír al tocar; lo visual va después
       if (instrument === 'kick') {
         voicePlayback.playKick();
       } else {
         voicePlayback.playClap();
       }
+      triggerBallJump(instrument);
 
-      const now = performance.now();
       // El alumno sigue el pulso que oye, que llega más tarde que el programado: se descuenta ese retraso
-      const latencyMs = getOutputLatencyMs(voicePlayback.getAudioContext());
-      const tapTime = now - playPhaseStartTimeRef.current - latencyMs;
+      const latencyMs = getOutputLatencyMs(voicePlayback.getRhythmContext());
+      const tapTime = tappedAt - playPhaseStartTimeRef.current - latencyMs;
 
       const currentTapIndex = userTapsRef.current.length;
       const expectedHit = pattern[currentTapIndex];
@@ -612,19 +616,22 @@ export function useRhythmEngine({
       const side = instrument === 'kick' ? 'left' : 'right';
       const roundedDiff = Math.round(deviationMs);
 
-      if (!isCorrectInstrument) {
-        const expectedName = expectedHit?.instrument === 'kick' ? 'Bombo' : 'Palmas';
-        addFloating(`¡Era ${expectedName}!`, 'text-rose-400', side);
-        setCombo(0);
-      } else {
-        const fb = getMetronomeFeedback(deviationMs, beatMs);
-        addFloating(`${fb.label} ±${roundedDiff}ms`, fb.color, side);
-        if (fb.keepsCombo) {
-          setCombo((prev) => prev + 1);
-        } else if (fb.label === '¡A destiempo!') {
+      // Transición: si llega otro golpe, React lo atiende antes que dibujar estos textos
+      startTransition(() => {
+        if (!isCorrectInstrument) {
+          const expectedName = expectedHit?.instrument === 'kick' ? 'Bombo' : 'Palmas';
+          addFloating(`¡Era ${expectedName}!`, 'text-rose-400', side);
           setCombo(0);
+        } else {
+          const fb = getMetronomeFeedback(deviationMs, beatMs);
+          addFloating(`${fb.label} ±${roundedDiff}ms`, fb.color, side);
+          if (fb.keepsCombo) {
+            setCombo((prev) => prev + 1);
+          } else if (fb.label === '¡A destiempo!') {
+            setCombo(0);
+          }
         }
-      }
+      });
 
       if (userTapsRef.current.length === pattern.length) {
         if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
@@ -642,9 +649,9 @@ export function useRhythmEngine({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
-        handleTap('kick');
+        handleTap('kick', e.timeStamp);
       } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') {
-        handleTap('clap');
+        handleTap('clap', e.timeStamp);
       }
     };
     window.addEventListener('keydown', handleKeyDown);

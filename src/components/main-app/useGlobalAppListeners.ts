@@ -52,7 +52,8 @@ export function useGlobalAppListeners({
       const target = e.target as HTMLElement | null;
       if (!target) return;
       const interactiveEl = target.closest('button, [role="button"], .btn-3d, .press-effect, .tactile-btn-primary, .tactile-btn-success, .tactile-btn-warning');
-      if (interactiveEl) {
+      // Bombo y Palmas ya suenan y vibran al tocar: otro clic al soltar el dedo parecía un golpe tardío
+      if (interactiveEl && !interactiveEl.hasAttribute('data-own-sound')) {
         const isLockedEl = interactiveEl.getAttribute('data-locked') === 'true' ||
                            interactiveEl.classList.contains('node-locked') ||
                            interactiveEl.classList.contains('cursor-not-allowed') ||

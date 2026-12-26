@@ -62,6 +62,9 @@ export const fireVideoConfetti = (
   } catch (e) {}
 };
 
+/** Segundos finales en los que la lección ya cuenta como vista; en videos cortos, menos */
+export const getEarnedLeadSeconds = (duration: number) => Math.min(9, duration * 0.15);
+
 export const getTargetLoopCount = (node: LessonNode): number => {
   if (node.id === 'u1-node6' || node.title?.includes('Apoyo y Estabilidad')) return 2;
   if (node.id === 'u1-node3' || node.title?.includes('Capacidad Pulmonar')) return 3;

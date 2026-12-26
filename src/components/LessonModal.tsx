@@ -226,7 +226,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       {/* 2. Standard Dialog Card (When step !== 'video') */}
       {step !== 'video' && (
         <div
-          className={`fixed inset-0 z-50 p-4 bg-black/60 backdrop-blur-xs flex items-center justify-center overflow-y-auto ${
+          className={`fixed inset-0 z-50 p-4 ${isUnit3Exam && step === 'practice' ? 'bg-black/75' : 'bg-black/60 backdrop-blur-xs'} flex items-center justify-center overflow-y-auto ${
             isAnyEvaluationNode ? 'cursor-default' : 'cursor-pointer'
           } animate-fadeIn`}
           onClick={isAnyEvaluationNode ? undefined : handleAttemptClose}
@@ -320,7 +320,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                       try {
                         if (window.screen?.orientation && (window.screen.orientation as any).lock) {
-                          (window.screen.orientation as any).lock('landscape').catch(() => {});
+                          (window.screen.orientation as any).lock(node.isVertical ? 'portrait' : 'landscape').catch(() => {});
                         }
                       } catch {}
 

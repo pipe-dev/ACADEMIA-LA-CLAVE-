@@ -3,6 +3,7 @@ import {
   scoreMetronomeDeviation,
   getMetronomeFeedback,
   evaluateMetronomeTaps,
+  resolveTapMoment,
 } from '../rhythmScoring';
 import { difficultyLevels, getRhythmChallengeConfig, rhythmPatterns } from '../../../data/tunerLevelsData';
 
@@ -132,5 +133,12 @@ console.log('✅ All 34 rhythm levels pass on-metronome and fail off-metronome')
   assert(getMetronomeFeedback(90, beatMs).label === '¡Bien!', '90ms -> Bien');
   assert(getMetronomeFeedback(170, beatMs).label === '¡A tiempo!', '170ms -> A tiempo');
   assert(getMetronomeFeedback(260, beatMs).label === '¡A destiempo!', '260ms -> A destiempo');
+}
+// 5. Teléfono lento: un golpe exacto que la app atiende 1,5 s tarde sigue siendo exacto
+{
+  assert(resolveTapMoment(10000, 11500) === 10000, 'must use the moment the finger touched the screen');
+  for (const invalid of [undefined, NaN, 0, 99999, 1000]) {
+    assert(resolveTapMoment(invalid, 11500) === 11500, `${invalid} is not a usable timestamp`);
+  }
 }
 console.log('🎉 ALL Metronome-Anchor Rhythm Tests Passed!');

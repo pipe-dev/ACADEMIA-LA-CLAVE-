@@ -5,7 +5,7 @@ import { RhythmPhase } from './rhythmTypes';
 
 interface RhythmTriggersProps {
   phase: RhythmPhase;
-  onTap: (instrument: 'kick' | 'clap') => void;
+  onTap: (instrument: 'kick' | 'clap', eventTimeStamp?: number) => void;
   onRetry: () => void;
 }
 
@@ -36,13 +36,13 @@ export const RhythmTriggers: React.FC<RhythmTriggersProps> = React.memo(({
     (instrument: 'kick' | 'clap') => (e: React.PointerEvent<HTMLButtonElement>) => {
       if (!isPlayable) return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      onTap(instrument);
+      onTap(instrument, e.timeStamp);
     };
 
   const handleKeyboardClick =
     (instrument: 'kick' | 'clap') => (e: React.MouseEvent<HTMLButtonElement>) => {
       if (!isPlayable) return;
-      if (e.detail === 0) onTap(instrument);
+      if (e.detail === 0) onTap(instrument, e.timeStamp);
     };
 
   return (
@@ -50,6 +50,7 @@ export const RhythmTriggers: React.FC<RhythmTriggersProps> = React.memo(({
       <button
         type="button"
         disabled={!isPlayable}
+        data-own-sound="true"
         onPointerDown={handlePointerStrike('kick')}
         onClick={handleKeyboardClick('kick')}
         style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
@@ -67,6 +68,7 @@ export const RhythmTriggers: React.FC<RhythmTriggersProps> = React.memo(({
       <button
         type="button"
         disabled={!isPlayable}
+        data-own-sound="true"
         onPointerDown={handlePointerStrike('clap')}
         onClick={handleKeyboardClick('clap')}
         style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}

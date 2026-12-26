@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { TunerRhythmViewProps } from './rhythm/rhythmTypes';
 import { useRhythmEngine } from './rhythm/useRhythmEngine';
@@ -32,6 +32,14 @@ export const TunerRhythmView: React.FC<TunerRhythmViewProps> = ({
     onSuccess,
     onFail,
   });
+
+  // Durante el ejercicio, los adornos de alrededor se detienen: en teléfonos modestos le quitaban fluidez al toque
+  const isExercising = phase !== 'results';
+  useEffect(() => {
+    if (!isExercising) return;
+    document.documentElement.classList.add('ritmo-activo');
+    return () => document.documentElement.classList.remove('ritmo-activo');
+  }, [isExercising]);
 
   return (
     <div className="bg-white dark:bg-[#102034] rounded-3xl p-5 border border-slate-100 dark:border-[#1b2b3f] shadow-[0_4px_20px_rgba(0,0,0,0.05)] space-y-4">

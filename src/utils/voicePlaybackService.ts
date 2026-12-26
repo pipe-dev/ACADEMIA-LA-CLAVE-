@@ -41,6 +41,8 @@ export class VoicePlaybackService {
   private currentGainNode: GainNode | null = null;
   private preloadingPromise: Promise<void> | null = null;
   private currentPlayRequestId: number = 0;
+  private rhythmCtx: AudioContext | null = null;
+  private rhythmReleaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   private constructor() {
     if (typeof window !== 'undefined') {
@@ -74,6 +76,37 @@ export class VoicePlaybackService {
   public getAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     return audioService.getAudioContext();
+  }
+
+  /**
+   * Salida de baja latencia para la percusión. La general usa 'playback', con un búfer grande pensado para música:
+   * en teléfonos modestos el golpe se oía bastante después del toque. Si aún no arranca, se usa la general.
+   */
+  public getRhythmContext(): AudioContext | null {
+    const ctx = this.rhythmCtx;
+    if (ctx?.state === 'running') return ctx;
+    if (ctx && ctx.state !== 'closed') ctx.resume().catch(() => {});
+    return this.getAudioContext();
+  }
+
+  /** Terminado el ritmo se suspende; con margen, porque la ronda siguiente del examen lo vuelve a pedir */
+  public releaseRhythmContext(): void {
+    if (this.rhythmReleaseTimer) clearTimeout(this.rhythmReleaseTimer);
+    this.rhythmReleaseTimer = setTimeout(() => {
+      this.rhythmReleaseTimer = null;
+      if (this.rhythmCtx?.state === 'running') this.rhythmCtx.suspend().catch(() => {});
+    }, 3000);
+  }
+
+  /** Vibra cuando suena el golpe, no cuando se programa */
+  private vibrateAt(ms: number, ctx: AudioContext, time: number): void {
+    if (typeof navigator === 'undefined' || !navigator.vibrate) return;
+    const vibrate = () => {
+      try { navigator.vibrate(ms); } catch {}
+    };
+    const wait = (time - ctx.currentTime) * 1000;
+    if (wait > 15) setTimeout(vibrate, wait);
+    else vibrate();
   }
 
   public clearCache(): void {
@@ -312,7 +345,18 @@ export class VoicePlaybackService {
   }
 
   public warmupRhythmPercussion(): void {
-    const ctx = this.getAudioContext();
+    if (this.rhythmReleaseTimer) {
+      clearTimeout(this.rhythmReleaseTimer);
+      this.rhythmReleaseTimer = null;
+    }
+    if (typeof window !== 'undefined' && (!this.rhythmCtx || this.rhythmCtx.state === 'closed')) {
+      try {
+        this.rhythmCtx = new AudioContext({ latencyHint: 'interactive' });
+      } catch {
+        this.rhythmCtx = null;
+      }
+    }
+    const ctx = this.getRhythmContext();
     if (!ctx) return;
     if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     this.getOrCreateClapBuffer(ctx);
@@ -322,7 +366,7 @@ export class VoicePlaybackService {
    * Percussion & Rhythm audio helpers
    */
   public playKick(time?: number): void {
-    const ctx = this.getAudioContext();
+    const ctx = this.getRhythmContext();
     if (!ctx) return;
     if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     const t = time ?? ctx.currentTime;
@@ -347,13 +391,11 @@ export class VoicePlaybackService {
     osc.start(t);
     osc.stop(t + 0.12);
 
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate(50); } catch {}
-    }
+    this.vibrateAt(50, ctx, t);
   }
 
   public playClap(time?: number): void {
-    const ctx = this.getAudioContext();
+    const ctx = this.getRhythmContext();
     if (!ctx) return;
     if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     const t = time ?? ctx.currentTime;
@@ -382,13 +424,11 @@ export class VoicePlaybackService {
     noise.start(t);
     noise.stop(t + 0.15);
 
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate(30); } catch {}
-    }
+    this.vibrateAt(30, ctx, t);
   }
 
   public playMetronomeTick(time?: number): void {
-    const ctx = this.getAudioContext();
+    const ctx = this.getRhythmContext();
     if (!ctx) return;
     if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
     const t = time ?? ctx.currentTime;

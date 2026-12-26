@@ -15,6 +15,16 @@ export function getMetronomeWindows(beatMs: number) {
 }
 
 /**
+ * Momento en que el dedo tocó la pantalla. En un teléfono lento el evento se atiende cientos de ms después:
+ * se usa la hora que le puso el sistema, no la hora en que la app llegó a procesarlo.
+ */
+export function resolveTapMoment(eventTimeStamp: number | undefined, now: number): number {
+  if (typeof eventTimeStamp !== 'number' || !Number.isFinite(eventTimeStamp) || eventTimeStamp <= 0) return now;
+  const delay = now - eventTimeStamp;
+  return delay >= 0 && delay <= 5000 ? eventTimeStamp : now;
+}
+
+/**
  * Califica un golpe del usuario frente al pulso más cercano del metrónomo.
  * Entre menor es la desviación (en ms), estrictamente mayor es el puntaje (0..100).
  */

@@ -35,6 +35,7 @@ class FakeStream {
   }
 }
 
+let micSample = 0;
 const param = () => ({ value: 0, setValueAtTime() {} });
 const audioNode = () => ({
   connect: (next: unknown) => next,
@@ -43,7 +44,7 @@ const audioNode = () => ({
   frequency: param(),
   Q: param(),
   fftSize: 2048,
-  getFloatTimeDomainData() {},
+  getFloatTimeDomainData: (buf: Float32Array) => void buf.fill(micSample),
 });
 class FakeAudioContext {
   state = 'running';
@@ -52,6 +53,9 @@ class FakeAudioContext {
   destination = {};
   async resume() {}
   async suspend() {}
+  async close() {
+    this.state = 'closed';
+  }
   createAnalyser = audioNode;
   createBiquadFilter = audioNode;
   createGain = audioNode;
@@ -72,7 +76,8 @@ define('localStorage', {
   setItem: (k: string, v: string) => void storage.set(k, v),
   removeItem: (k: string) => void storage.delete(k),
 });
-define('requestAnimationFrame', () => 1);
+let frame: (() => void) | null = null;
+define('requestAnimationFrame', (fn: () => void) => ((frame = fn), 1));
 define('cancelAnimationFrame', () => {});
 define('navigator', {
   userAgent: 'test',
@@ -151,6 +156,56 @@ async function run() {
   assert.equal(await started, false);
   assert.equal(audioService.lastMicError, 'denied');
   assert.equal(audioService.isMicActive(), false);
+
+  // 7. Cada escucha usa un contexto de audio nuevo: el suspendido podía quedarse mudo hasta reiniciar la app
+  const open = async () => {
+    const ok = audioService.startMicrophone(() => {});
+    const granted = await grant();
+    assert.equal(await ok, true);
+    return granted;
+  };
+  await open();
+  const firstCtx = (audioService as any).micCtx;
+  audioService.stopMicrophone();
+  stream = await open();
+  assert.notEqual((audioService as any).micCtx, firstCtx);
+  assert.equal(firstCtx.state, 'closed');
+
+  // 8. Micrófono abierto pero mudo: se vuelve a pedir solo, como mucho dos veces, y con señal no se toca
+  const realNow = performance.now;
+  let clock = realNow.call(performance);
+  performance.now = () => clock;
+  const listen = async (ms: number) => {
+    for (let t = 0; t < ms; t += 50) {
+      clock += 50;
+      frame?.();
+    }
+    await flush();
+  };
+  micSample = 0.01;
+  await listen(6000);
+  assert.equal(requests.length, 0);
+  micSample = 0;
+  await listen(3000);
+  assert.equal(requests.length, 1, 'sin señal debe pedir el micrófono otra vez');
+  assert.equal(stream.active, false);
+  await grant();
+  assert.equal(isMicActiveGlobal(), true, 'la pantalla no debe ver un corte');
+  await listen(3000);
+  await grant();
+  await listen(9000);
+  assert.equal(requests.length, 0, 'no insiste sin fin');
+  audioService.stopMicrophone();
+  performance.now = realNow;
+
+  // 9. Una voz grave y suave (casi sin armónicos) se lee en su nota, no como un agudo de ~1200 Hz
+  for (const sampleRate of [44100, 48000]) {
+    for (const hz of [98, 110, 123.47, 220, 440, 1046.5]) {
+      const wave = Float32Array.from({ length: 2048 }, (_, i) => 0.25 * Math.sin((2 * Math.PI * hz * i) / sampleRate));
+      const read = (audioService as any).autoCorrelate(wave, sampleRate);
+      assert.ok(Math.abs(1200 * Math.log2(read / hz)) < 40, `${hz} Hz leído como ${read}`);
+    }
+  }
 
   console.log('✅ microphone lifecycle: all tests passed');
   process.exit(0);

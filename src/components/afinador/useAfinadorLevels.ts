@@ -80,6 +80,7 @@ export function useAfinadorLevels({
   const [winXp, setWinXp] = useState<number>(25);
   const [showEasyWinVideo, setShowEasyWinVideo] = useState<boolean>(false);
   const isLevelWonRef = useRef<boolean>(false);
+  const isRhythmLevelRef = useRef<boolean>(false);
   const levelTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearLevelTimers = useCallback(() => {
@@ -241,6 +242,7 @@ export function useAfinadorLevels({
       const diffArray = difficultyLevels[diff as ChallengeDifficulty];
       const isRhythm = diff !== 'Calentamiento' && diffArray && diffArray[lvl - 1] === 0;
 
+      isRhythmLevelRef.current = Boolean(isRhythm);
       if (isRhythm) {
         clearLevelTimers();
         audioService.stopMicrophone();
@@ -317,7 +319,10 @@ export function useAfinadorLevels({
     if (!isLevelWonRef.current) return;
     isLevelWonRef.current = false;
     setTunerMode('libre');
-  }, [setTunerMode]);
+    setGracePeriod(0);
+    // El nivel se cantaba con el micrófono abierto: seguir practicando sin tener que activarlo otra vez
+    if (!isRhythmLevelRef.current) onTuningStart();
+  }, [setTunerMode, setGracePeriod, onTuningStart]);
 
   const handleNextLevel = useCallback(() => {
     const activeDiff = activeDifficultyRef.current;

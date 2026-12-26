@@ -599,11 +599,12 @@ async function run() {
   // 27. Cerrar el menú tras ganar un nivel vuelve al Modo Libre; con el nivel en curso, no
   const { useAfinadorLevels } = await import('../../afinador/useAfinadorLevels');
   const modes: string[] = [];
+  let micStarts = 0;
   const levels = mount(() => useAfinadorLevels({
     userNotePool: [{ name: 'Do', midi: 60, octave: 4, frequency: 261.63, fullName: 'Do4' }],
     gender: 'femenino',
     userStats: { ...INITIAL_USER_STATS, lives: 5 },
-    onTuningStart: noop, onTuningStop: noop, resetTugOfWar: noop, setGracePeriod: noop, setIsLevelFailed: noop,
+    onTuningStart: () => micStarts++, onTuningStop: noop, resetTugOfWar: noop, setGracePeriod: noop, setIsLevelFailed: noop,
     setTunerMode: (mode: string) => modes.push(mode),
     setDifficulty: noop,
   } as any));
@@ -613,7 +614,13 @@ async function run() {
   levels.batch(() => levels.current.handleLevelVictory());
   levels.batch(() => levels.current.closeLevelSelect());
   assert.deepEqual(modes, ['niveles', 'libre']);
+  assert.equal(micStarts, 2, 'el Modo Libre sigue escuchando después del nivel');
   levels.current.clearLevelTimers();
+
+  // 28. La lección en video se da por vista en los últimos segundos, nunca antes de la mitad en videos cortos
+  const { getEarnedLeadSeconds } = await import('../../lesson-modal/videoPlaybackUtils');
+  assert.equal(getEarnedLeadSeconds(265), 9);
+  assert.equal(getEarnedLeadSeconds(20), 3);
 
   console.log('✅ game flows: all tests passed');
   process.exit(0);

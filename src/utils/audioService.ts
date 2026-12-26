@@ -47,6 +47,9 @@ class AudioService {
   // Alguien sigue esperando el micrófono: si se detiene con el permiso aún en pantalla, no debe quedar abierto
   private micWanted: boolean = false;
   private micActiveEmitted: boolean = false;
+  // Un micrófono abierto siempre trae algo de ruido: silencio digital seguido es una captura muerta
+  private micSilentMs: number = 0;
+  private micRecoveryAttempt: number = 0;
   private pendingMicAcquisitionPromise: Promise<MediaStream> | null = null;
   private activeMicStreams: Set<MediaStream> = new Set();
   private currentPlayRequestId: number = 0;
@@ -349,6 +352,46 @@ class AudioService {
     return this.micCtx!;
   }
 
+  /**
+   * Contexto de análisis nuevo para cada escucha. Reutilizar el que se suspendió al cerrar el micrófono
+   * podía dejarlo mudo en algunos teléfonos hasta reiniciar la app (copa de la Unidad 2, repetir el examen).
+   */
+  private renewMicAnalysisContext(): AudioContext {
+    const previous = this.micCtx;
+    this.micCtx = null;
+    [this.micSourceNode, this.micHighpassFilter, this.micLowpassFilter, this.micPreampGain, this.analyser].forEach((node) => {
+      try { node?.disconnect(); } catch {}
+    });
+    this.micSourceNode = null;
+    this.micHighpassFilter = null;
+    this.micLowpassFilter = null;
+    this.micPreampGain = null;
+    this.analyser = null;
+    if (previous && previous.state !== 'closed') {
+      try { previous.close().catch(() => {}); } catch {}
+    }
+    return this.getMicAnalysisContext();
+  }
+
+  /** resume() puede no resolverse nunca en algunos navegadores: no dejar el micrófono esperándolo */
+  private async resumeMicContext(): Promise<void> {
+    if (!this.micCtx || this.micCtx.state === 'running') return;
+    try {
+      await Promise.race([this.micCtx.resume(), new Promise((resolve) => setTimeout(resolve, 700))]);
+    } catch {}
+  }
+
+  /** La captura está abierta pero no entrega señal: soltarla y pedirla de nuevo, sin que la pantalla lo note */
+  private recoverMicSignal(): void {
+    const callback = this.lastPitchCallback;
+    if (!callback || this.micRecoveryAttempt >= 2) return;
+    logger.warn('Audio', `Micrófono sin señal: se vuelve a abrir (intento ${this.micRecoveryAttempt + 1})`);
+    this.activeMicStreams.forEach((s) => s.getTracks().forEach((t) => { try { t.stop(); } catch {} }));
+    this.activeMicStreams.clear();
+    this.micStream = null;
+    this.startMicrophone(callback, this.micRecoveryAttempt + 1).catch(() => {});
+  }
+
   public getSharedContext(): AudioContext {
     return this.getPlaybackContext();
   }
@@ -454,7 +497,8 @@ class AudioService {
         const BT_HEADSET_REGEX = /bluetooth|airpods|buds|headset|hands-free|hfp|sco|wireless|freebuds|sony|jbl|bose|auricular/i;
 
         // Intentar obtener el deviceId del micrófono interno físico del teléfono
-        const preferredMicId = await this.getPreferredBuiltInMicDeviceId();
+        // (en el último intento de recuperación, el que elija el sistema)
+        const preferredMicId = this.micRecoveryAttempt >= 2 ? undefined : await this.getPreferredBuiltInMicDeviceId();
 
         // Adquisición directa con filtros de voz y llamadas desactivados (sin VoiceProcessingIO ni MODE_IN_COMMUNICATION)
         let stream: MediaStream;
@@ -740,16 +784,17 @@ class AudioService {
   /**
    * Play safe soft metallic ding sound for interactive task completion and button feedback
    */
-  public playSoftDing() {
+  public playSoftDing(target?: AudioContext | null) {
     this.vibrate(18);
     try {
-      this.initCtx();
-      if (!this.ctx) return;
+      if (!target) this.initCtx();
+      const ctx = target || this.ctx;
+      if (!ctx) return;
 
-      const now = this.ctx.currentTime;
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
+      const now = ctx.currentTime;
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
 
       osc1.type = 'sine';
       osc1.frequency.setValueAtTime(523.25, now); // Warm C5 tone
@@ -763,7 +808,7 @@ class AudioService {
 
       osc1.connect(gain);
       osc2.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(ctx.destination);
 
       osc1.start(now);
       osc2.start(now);
@@ -1732,8 +1777,13 @@ class AudioService {
   /**
    * Start microphone input listening for tuner
    */
-  public async startMicrophone(onPitchDetected: (pitchHz: number, volume: number) => void): Promise<boolean> {
+  public async startMicrophone(
+    onPitchDetected: (pitchHz: number, volume: number) => void,
+    recoveryAttempt: number = 0
+  ): Promise<boolean> {
     const sessionId = ++this.micSessionId;
+    this.micRecoveryAttempt = recoveryAttempt;
+    this.micSilentMs = 0;
     try {
       this.lastMicError = null;
 
@@ -1755,10 +1805,8 @@ class AudioService {
       }
 
       // 3. Audio Context Exclusivo para Análisis de Micrófono (sin salida a destination)
-      this.micCtx = this.getMicAnalysisContext();
-      if (this.micCtx.state === 'suspended') {
-        try { await this.micCtx.resume(); } catch {}
-      }
+      this.micCtx = this.renewMicAnalysisContext();
+      await this.resumeMicContext();
 
       this.syncAudioSessionMode(this.isMicActive());
 
@@ -1817,8 +1865,10 @@ class AudioService {
       }
 
       // Reanudar inmediatamente el micCtx tras getUserMedia si iOS lo suspendió
-      if (this.micCtx && this.micCtx.state !== 'running') {
-        try { await this.micCtx.resume(); } catch {}
+      await this.resumeMicContext();
+      if (this.micSessionId !== sessionId || !this.isListening) {
+        this.lastMicError = 'cancelled';
+        return false;
       }
 
       // Persistir estado de permiso concedido
@@ -2016,6 +2066,7 @@ class AudioService {
       const now = performance.now();
       // Throttle pitch analysis loop to ~30 FPS (every 33ms) on high-refresh 120Hz displays (like iPhone Pro)
       if (now - this.lastPitchDetectTime >= 33) {
+        const elapsed = Math.min(100, now - this.lastPitchDetectTime);
         this.lastPitchDetectTime = now;
 
         if (this.timeDomainBuffer.length !== this.analyser.fftSize) {
@@ -2031,6 +2082,12 @@ class AudioService {
           sum += val * val;
         }
         const rms = Math.sqrt(sum / len);
+
+        this.micSilentMs = rms > 1e-7 ? 0 : this.micSilentMs + elapsed;
+        if (this.micSilentMs >= 2500) {
+          this.micSilentMs = 0;
+          this.recoverMicSignal();
+        }
 
         // Autocorrelation pitch detection
         const pitch = this.autoCorrelate(this.timeDomainBuffer, activeCtx.sampleRate);
@@ -2082,18 +2139,28 @@ class AudioService {
     const minPeriod = Math.max(12, Math.floor(sampleRate / 1200));
     const maxPeriod = Math.min(trimmedSize - 1, Math.ceil(sampleRate / 50));
 
-    for (let i = minPeriod; i <= maxPeriod; i++) {
+    const correlationAt = (lag: number) => {
       let sum = 0;
-      const endJ = trimmedSize - i;
+      const endJ = trimmedSize - lag;
       for (let j = 0; j < endJ; j += 2) {
-        sum += buf[r1 + j] * buf[r1 + j + i];
+        sum += buf[r1 + j] * buf[r1 + j + lag];
       }
-      c[i] = sum * 2;
+      return sum * 2;
+    };
+
+    // Toda onda se parece a sí misma con un desfase mínimo: en graves suaves eso ganaba al periodo real
+    // y un Sol2-Si2 se leía como ~1200 Hz. El periodo se busca después del primer cruce por cero.
+    let firstLag = Math.floor(minPeriod / 2);
+    while (firstLag <= maxPeriod && correlationAt(firstLag) > 0) firstLag++;
+    const searchFrom = Math.max(minPeriod, firstLag);
+
+    for (let i = searchFrom; i <= maxPeriod; i++) {
+      c[i] = correlationAt(i);
     }
 
     // Find peak correlation
     let maxval = -1, maxpos = -1;
-    for (let i = minPeriod; i <= maxPeriod; i++) {
+    for (let i = searchFrom; i <= maxPeriod; i++) {
       if (c[i] > maxval) {
         maxval = c[i];
         maxpos = i;

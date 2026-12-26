@@ -270,6 +270,7 @@ export const INITIAL_UNITS: Unit[] = [
         'xpReward': 30,
         'instructions': 'Práctica de respiración corta guiada. Observa el video e imita el patrón respiratorio. Se reproducirá en bucle 4 veces para asimilar la técnica.',
         'youtubeId': 'OL4G_0u-Yy4',
+        'isVertical': true,
         'duration': '12:30',
         'loopCount': 4
       },
@@ -285,6 +286,7 @@ export const INITIAL_UNITS: Unit[] = [
         'xpReward': 30,
         'instructions': 'Rutina corta de respiración para aumentar la elasticidad y capacidad diafragmática. El video se repetirá en bucle 3 veces.',
         'youtubeId': 'BNln3ltV5Vg',
+        'isVertical': true,
         'duration': '15:45',
         'loopCount': 3
       },
@@ -328,6 +330,7 @@ export const INITIAL_UNITS: Unit[] = [
         'xpReward': 30,
         'instructions': 'Rutina corta intensiva de respiración para fortalecer los músculos abdominales e intercostales de apoyo (2 repeticiones).',
         'youtubeId': 'dv97n1Hl0XM',
+        'isVertical': true,
         'duration': '11:10',
         'loopCount': 2
       },
@@ -492,6 +495,7 @@ export const INITIAL_UNITS: Unit[] = [
         'xpReward': 30,
         'instructions': 'Mantén el tono afinado y estable mientras te acoplas al compás rítmico de un metrónomo.',
         'youtubeId': 'GDbP8fVKpQM',
+        'isVertical': true,
         'duration': '14:50'
       },
       {
