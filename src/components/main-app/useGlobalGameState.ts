@@ -15,7 +15,7 @@ import {
   getStoredStreakFreezes,
   setStoredStreakFreezes,
 } from '../../utils/streakPrompt';
-import { hasPracticedForStreak, tickPracticeSecond } from '../../utils/practiceTime';
+import { hasPracticedForStreak, isPracticingNow, tickPracticeSecond } from '../../utils/practiceTime';
 import { isTourActive, isTourPendingOrActive } from '../../utils/tour';
 import { recordDayPracticeMinutes } from '../../utils/calendarWeekHelper';
 import { recordDailyXpGain, recordDailyXpSnapshot } from '../../utils/xpEvolutionHelper';
@@ -301,8 +301,17 @@ export function useGlobalGameState({
     setStreakPromptOpen(true);
   }, []);
 
+  // El Afinador y sus herramientas suman minutos aquí: el karaoke y las lecciones ya suman los suyos
+  const countTunerSecondRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    countTunerSecondRef.current = () => {
+      if (activeTab === 'afinador' && isPracticingNow()) handleUpdatePracticeTime(1);
+    };
+  });
+
   useEffect(() => {
     const timer = setInterval(() => {
+      countTunerSecondRef.current();
       if (tickPracticeSecond() && !isStreakLitToday()) {
         addToast({
           type: 'quest',

@@ -81,7 +81,7 @@ export const HeaderStreakModal: React.FC<HeaderStreakModalProps> = ({
             <Flame className="w-7 h-7 sm:w-8 sm:h-8 text-orange-500 fill-orange-500 animate-bounce" />
           </div>
           <h3 className="font-heading font-extrabold text-xl sm:text-2xl text-[#0b1c30] dark:text-[#d3e4fe]">
-            {streak} Días de Racha
+            {streak} {streak === 1 ? 'Día' : 'Días'} de Racha
           </h3>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-tight">
             Practica al menos 5 minutos al día para mantener encendido tu fuego vocal.

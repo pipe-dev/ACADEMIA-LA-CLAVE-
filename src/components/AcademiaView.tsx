@@ -102,8 +102,9 @@ const AcademiaViewComponent: React.FC<AcademiaViewProps> = ({
       const scrollDuration = 3400;
 
       const startTimer = setTimeout(() => {
+        // El título de la unidad, no la tarjeta entera: su centro queda muy por debajo de la barra que se llena
         const targetEl =
-          document.getElementById(`unit-card-${unlockedUnitAnimationId}`) ||
+          document.getElementById(`unit-card-${unlockedUnitAnimationId}`)?.firstElementChild ||
           document.getElementById('node-u2-node13');
         if (!targetEl) return;
 

@@ -79,6 +79,7 @@ export function useAfinadorLevels({
   const [winStars, setWinStars] = useState<number>(3);
   const [winXp, setWinXp] = useState<number>(25);
   const [showEasyWinVideo, setShowEasyWinVideo] = useState<boolean>(false);
+  const isLevelWonRef = useRef<boolean>(false);
   const levelTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearLevelTimers = useCallback(() => {
@@ -123,6 +124,7 @@ export function useAfinadorLevels({
     (calculatedScore = 100) => {
       clearLevelTimers();
       onTuningStop();
+      isLevelWonRef.current = true;
       // Nivel ganado: suspender aciertos y penalizaciones hasta iniciar otro (evita XP repetida o vidas perdidas)
       setGracePeriod(Number.POSITIVE_INFINITY);
       emitStreakEligibleAction();
@@ -215,6 +217,7 @@ export function useAfinadorLevels({
         if (onOpenRecoveryExam) onOpenRecoveryExam();
         return;
       }
+      isLevelWonRef.current = false;
       setTunerMode('niveles');
       setLevelRunId(prev => prev + 1);
       setSelectedDifficulty(diff);
@@ -308,6 +311,14 @@ export function useAfinadorLevels({
     [clearLevelTimers, userStats.lives, onOpenRecoveryExam, setTunerMode, setDifficulty, resetTugOfWar, setIsLevelFailed, setGracePeriod, onTuningStop, userNotePool, onTuningStart, gender]
   );
 
+  // Un nivel ya ganado no puntúa más: cerrar el menú sin elegir otro devuelve al Modo Libre
+  const closeLevelSelect = useCallback(() => {
+    setIsLevelSelectOpen(false);
+    if (!isLevelWonRef.current) return;
+    isLevelWonRef.current = false;
+    setTunerMode('libre');
+  }, [setTunerMode]);
+
   const handleNextLevel = useCallback(() => {
     const activeDiff = activeDifficultyRef.current;
     const activeLvl = currentLevelRef.current;
@@ -357,6 +368,7 @@ export function useAfinadorLevels({
     clearLevelTimers,
     handleNoteCompletedInChallenge,
     handleLevelVictory,
-    handleNextLevel
+    handleNextLevel,
+    closeLevelSelect
   };
 }

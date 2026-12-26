@@ -7,6 +7,7 @@ import { useVocalRemover } from '../../hooks/use-vocal-remover';
 import { emitStreakEligibleAction } from '../../utils/streakPrompt';
 import { usePracticeActivity } from '../../utils/practiceTime';
 import { emitQuestEvent } from '../../utils/dailyQuestsEngine';
+import { MAX_LIVES } from '../../utils/livesEngine';
 import { CatalogTrack, saveKaraokeScore } from './practicaTypes';
 import { useKaraokeScoring } from './useKaraokeScoring';
 import { pickBestYtMatch } from './pickBestYtMatch';
@@ -14,6 +15,7 @@ import { pickBestYtMatch } from './pickBestYtMatch';
 interface UseKaraokeEngineParams {
   selectedTrack: CatalogTrack | null;
   isCourtesySongActive: boolean;
+  userLives?: number;
   onLoseLife?: (source: 'tuner' | 'academia' | 'karaoke') => void;
   onGainLife?: () => void;
   onUpdateQuestProgress?: (seconds: number) => void;
@@ -22,6 +24,7 @@ interface UseKaraokeEngineParams {
 export function useKaraokeEngine({
   selectedTrack,
   isCourtesySongActive,
+  userLives = 0,
   onLoseLife,
   onGainLife,
   onUpdateQuestProgress
@@ -126,6 +129,8 @@ export function useKaraokeEngine({
   const playSeqRef = useRef<number>(0);
   const isStartingPlaybackRef = useRef<boolean>(false);
   const [micWasUsed, setMicWasUsed] = useState<boolean>(true);
+  // Con las vidas llenas, cinco estrellas no suman ninguna
+  const [livesWereFull, setLivesWereFull] = useState<boolean>(false);
   useEffect(() => {
     if (isDetecting) micUsedRef.current = true;
   }, [isDetecting]);
@@ -247,6 +252,7 @@ export function useKaraokeEngine({
     const stars = scoring.calculateStars(finalScore);
 
     setMicWasUsed(micUsedRef.current);
+    setLivesWereFull(userLives >= MAX_LIVES);
     if (!isCourtesySongActive && !isPlaybackMode) {
       if (stars <= 2) {
         if (onLoseLife && micUsedRef.current) onLoseLife('karaoke');
@@ -288,6 +294,7 @@ export function useKaraokeEngine({
     scoring,
     isCourtesySongActive,
     isPlaybackMode,
+    userLives,
     onLoseLife,
     onGainLife,
     selectedTrack,
@@ -826,6 +833,7 @@ export function useKaraokeEngine({
     isFinished,
     setIsFinished,
     micWasUsed,
+    livesWereFull,
     isMicEnabled,
     setIsMicEnabled,
     isPlaybackMode,

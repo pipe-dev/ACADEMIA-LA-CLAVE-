@@ -571,6 +571,50 @@ async function run() {
   }
   performance.now = realNow;
 
+  // 26. Practicar en el Afinador suma minutos a Progreso; en otra pestaña no, porque ya los suman ellas
+  const practiceIn = (activeTab: string) => {
+    storage.clear();
+    timers.length = 0;
+    const view = mount(() =>
+      useGlobalGameState({
+        activeTab,
+        isOnline: true,
+        onOpenUnit1Celebration: noop,
+        onOpenUnit2Celebration: noop,
+        onOpenUnit3Celebration: noop,
+        onOpenUnit4Celebration: noop,
+        onSetActiveTab: noop,
+      } as any)
+    );
+    seconds(120);
+    emitMicActive(true);
+    seconds(180);
+    emitMicActive(false);
+    return view.current.userStats.todayPracticeMinutes;
+  };
+  define('setInterval', (fn: () => void, ms: number) => (ms === 1000 && timers.push(fn), 0));
+  assert.equal(practiceIn('afinador'), 3);
+  assert.equal(practiceIn('practica'), 0);
+
+  // 27. Cerrar el menú tras ganar un nivel vuelve al Modo Libre; con el nivel en curso, no
+  const { useAfinadorLevels } = await import('../../afinador/useAfinadorLevels');
+  const modes: string[] = [];
+  const levels = mount(() => useAfinadorLevels({
+    userNotePool: [{ name: 'Do', midi: 60, octave: 4, frequency: 261.63, fullName: 'Do4' }],
+    gender: 'femenino',
+    userStats: { ...INITIAL_USER_STATS, lives: 5 },
+    onTuningStart: noop, onTuningStop: noop, resetTugOfWar: noop, setGracePeriod: noop, setIsLevelFailed: noop,
+    setTunerMode: (mode: string) => modes.push(mode),
+    setDifficulty: noop,
+  } as any));
+  levels.batch(() => levels.current.startLevel('Fácil', 1));
+  levels.batch(() => levels.current.closeLevelSelect());
+  assert.deepEqual(modes, ['niveles']);
+  levels.batch(() => levels.current.handleLevelVictory());
+  levels.batch(() => levels.current.closeLevelSelect());
+  assert.deepEqual(modes, ['niveles', 'libre']);
+  levels.current.clearLevelTimers();
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

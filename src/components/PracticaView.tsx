@@ -104,6 +104,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
   const engine = useKaraokeEngine({
     selectedTrack,
     isCourtesySongActive,
+    userLives: userStats.lives ?? 0,
     onLoseLife,
     onGainLife,
     onUpdateQuestProgress
@@ -938,6 +939,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
         score={engine.score}
         maxCombo={engine.maxCombo}
         micWasUsed={engine.micWasUsed}
+        livesWereFull={engine.livesWereFull}
         isCourtesySongActive={isCourtesySongActive}
         userLives={userStats.lives ?? 1}
         audioBlobUrl={engine.audioBlobUrl}

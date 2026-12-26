@@ -40,9 +40,14 @@ export function usePracticeActivity(active: boolean): void {
   }, [active]);
 }
 
+/** Verdadero si ahora mismo hay un ejercicio en marcha o el micrófono abierto, con la app a la vista */
+export function isPracticingNow(): boolean {
+  return document.visibilityState === 'visible' && (activities > 0 || isMicActiveGlobal());
+}
+
 /** Suma un segundo si ahora mismo se está practicando; devuelve true justo al completar los 5 minutos */
 export function tickPracticeSecond(): boolean {
-  if (document.visibilityState !== 'visible' || (activities === 0 && !isMicActiveGlobal())) return false;
+  if (!isPracticingNow()) return false;
   const seconds = getPracticeSecondsToday() + 1;
   try {
     localStorage.setItem(STREAK_PRACTICE_KEY, JSON.stringify({ date: getLocalCalendarDate(), seconds }));

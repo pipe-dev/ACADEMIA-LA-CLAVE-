@@ -101,7 +101,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
           </div>
 
           {/* User XP Badge */}
-          <div className={`px-3 py-1.5 rounded-full border text-xs font-heading font-bold flex items-center gap-1.5 ${
+          <div className={`px-3 py-1.5 rounded-full border text-xs font-heading font-bold flex items-center gap-1.5 whitespace-nowrap ${
             zenMode
               ? 'bg-[#26292f] border-[#383c44] text-[#f0ebe1]'
               : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
@@ -157,7 +157,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 <h4 className="font-heading font-bold text-xs text-[#0b1c30] dark:text-[#d3e4fe] flex items-center gap-1.5">
                   <span>Recuperar 1 Vida</span>
                   {purchaseCount > 0 && !isMaxLives && (
-                    <span className="text-[10px] font-normal text-slate-400">
+                    <span className="text-[10px] font-normal text-slate-400 whitespace-nowrap">
                       (Nivel {purchaseCount + 1})
                     </span>
                   )}
@@ -176,7 +176,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 audioService.playClickSound();
                 onBuyLives();
               }}
-              className={`px-3.5 py-1.5 rounded-full font-heading font-bold text-xs transition-all shadow-xs ${
+              className={`px-3.5 py-1.5 rounded-full font-heading font-bold text-xs transition-all shadow-xs whitespace-nowrap ${
                 isMaxLives
                   ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
                   : !canAfford

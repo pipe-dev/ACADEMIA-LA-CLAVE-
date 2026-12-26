@@ -406,7 +406,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
         }}
         onManualSelectRange={handleSaveManualRange}
         isLevelSelectOpen={levelsHook.isLevelSelectOpen}
-        onCloseLevelSelect={() => levelsHook.setIsLevelSelectOpen(false)}
+        onCloseLevelSelect={levelsHook.closeLevelSelect}
         selectedDifficulty={levelsHook.selectedDifficulty}
         onSelectDifficulty={levelsHook.setSelectedDifficulty}
         onStartLevel={levelsHook.startLevel}

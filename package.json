@@ -1,6 +1,6 @@
 {
   "name": "afinapp",
-  "version": "1.0.92",
+  "version": "1.0.93",
   "private": true,
   "scripts": {
     "dev": "node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack -p 9005",

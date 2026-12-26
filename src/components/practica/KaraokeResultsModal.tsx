@@ -11,6 +11,7 @@ interface KaraokeResultsModalProps {
   maxCombo: number;
   isCourtesySongActive: boolean;
   micWasUsed?: boolean;
+  livesWereFull?: boolean;
   userLives: number;
   audioBlobUrl: string | null;
   onPlayRecording: () => void;
@@ -28,6 +29,7 @@ export const KaraokeResultsModal: React.FC<KaraokeResultsModalProps> = ({
   maxCombo,
   isCourtesySongActive,
   micWasUsed = true,
+  livesWereFull = false,
   userLives,
   audioBlobUrl,
   onPlayRecording,
@@ -119,7 +121,7 @@ export const KaraokeResultsModal: React.FC<KaraokeResultsModalProps> = ({
             ) : earnedStars === 5 ? (
               <div className="p-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-2">
                 <Heart className="w-4 h-4 fill-emerald-500 text-emerald-500" />
-                <span>¡5 Estrellas de excelencia! +1 Vida ganada</span>
+                <span>¡5 Estrellas de excelencia! {livesWereFull ? 'Tus vidas ya están llenas' : '+1 Vida ganada'}</span>
               </div>
             ) : (
               <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold text-center">
