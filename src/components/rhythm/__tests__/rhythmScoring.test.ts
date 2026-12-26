@@ -5,6 +5,7 @@ import {
   evaluateMetronomeTaps,
   resolveTapMoment,
 } from '../rhythmScoring';
+import { adjustDeviation, computeTimingBias, isLearnableTap } from '../timingCalibration';
 import { difficultyLevels, getRhythmChallengeConfig, rhythmPatterns } from '../../../data/tunerLevelsData';
 
 function assert(condition: boolean, message: string) {
@@ -140,5 +141,33 @@ console.log('✅ All 34 rhythm levels pass on-metronome and fail off-metronome')
   for (const invalid of [undefined, NaN, 0, 99999, 1000]) {
     assert(resolveTapMoment(invalid, 11500) === 11500, `${invalid} is not a usable timestamp`);
   }
+}
+// 6. Ajuste por teléfono: corrige un desfase constante; ni premia el desorden ni acepta el contratiempo
+{
+  const beatMs = 600;
+  assert(computeTimingBias([-90, -85, -95], beatMs) === 0, 'too few taps must not adjust anything');
+  const steady = [-55, -48, -62, -50, -57, -45, -53, -51];
+  const bias = computeTimingBias(steady, beatMs);
+  assert(Math.abs(bias + 52) < 3, `steady early taps must be learned, got ${bias}`);
+  assert(
+    steady.every((d) => getMetronomeFeedback(adjustDeviation(d, bias, beatMs), beatMs).label === '¡Perfecto!'),
+    'steady taps become perfect'
+  );
+  assert(computeTimingBias([-200, 150, -40, 210, -170, 90, 20, -120], beatMs) === 0, 'scattered taps must not adjust');
+
+  // Nunca perdona: en cualquier tempo y con el ajuste al máximo, un golpe que reprobaba sigue valiendo lo mismo
+  for (const bpm of [80, 100, 130, 200, 290]) {
+    const beat = (60 / bpm) * 1000;
+    for (const extreme of [-500, 500]) {
+      const maxBias = computeTimingBias(Array(12).fill(extreme), beat);
+      for (let d = -Math.floor(beat / 2); d <= beat / 2; d++) {
+        const real = scoreMetronomeDeviation(d, beat);
+        const adjusted = scoreMetronomeDeviation(adjustDeviation(d, maxBias, beat), beat);
+        assert(adjusted >= real, `${bpm} BPM, ${d}ms: the adjustment must never hurt`);
+        if (real < 80) assert(adjusted === real, `${bpm} BPM, ${d}ms: a failing tap must keep its score`);
+      }
+    }
+  }
+  assert(!isLearnableTap(200, beatMs) && !isLearnableTap(-290, beatMs), 'late or off-beat taps must not be learned');
 }
 console.log('🎉 ALL Metronome-Anchor Rhythm Tests Passed!');

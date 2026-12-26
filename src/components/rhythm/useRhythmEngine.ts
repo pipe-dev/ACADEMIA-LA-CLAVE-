@@ -14,6 +14,7 @@ import {
   getMetronomeFeedback,
   resolveTapMoment,
 } from './rhythmScoring';
+import { adjustDeviation, computeTimingBias, isLearnableTap, loadTimingSamples, saveTimingSamples } from './timingCalibration';
 
 interface UseRhythmEngineParams {
   pattern: RhythmPatternItem[];
@@ -38,6 +39,18 @@ const JUMP_DURATION_MS = 520;
 function getOutputLatencyMs(ctx: AudioContext | null | undefined): number {
   const seconds = ctx ? ctx.outputLatency || ctx.baseLatency || 0 : 0;
   return Number.isFinite(seconds) ? Math.min(400, Math.max(0, seconds * 1000)) : 0;
+}
+
+/**
+ * Convierte la hora de la pantalla en la del audio. `currentTime` avanza a saltos (grandes en teléfonos modestos):
+ * se usa la lectura más adelantada, que es la real, para que los pulsos no bailen unos ms entre sí.
+ */
+function toAudioTime(clock: { ctx: AudioContext | null; offset: number }, ctx: AudioContext, perfMs: number): number {
+  const reading = ctx.currentTime - performance.now() / 1000;
+  const stalled = clock.ctx === ctx && clock.offset - reading > 0.1;
+  clock.offset = clock.ctx !== ctx || stalled ? reading : Math.max(clock.offset - 0.0005, reading);
+  clock.ctx = ctx;
+  return Math.max(ctx.currentTime, perfMs / 1000 + clock.offset);
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -310,6 +323,9 @@ export function useRhythmEngine({
 
   const floatingIdRef = useRef(0);
   const userTapsRef = useRef<UserTapRecord[]>([]);
+  const audioClockRef = useRef<{ ctx: AudioContext | null; offset: number }>({ ctx: null, offset: 0 });
+  // Desfase propio de este teléfono, aprendido de los golpes anteriores. Fijo durante cada intento
+  const timingRef = useRef<{ headphones: boolean; samples: number[]; bias: number }>({ headphones: false, samples: [], bias: 0 });
   const timeoutsRef = useRef<NodeJS.Timeout[]>([]);
   const finishExerciseRef = useRef<() => void>(() => {});
 
@@ -389,6 +405,9 @@ export function useRhythmEngine({
     setCombo(0);
     setFloatingTexts([]);
     userTapsRef.current = [];
+    const headphones = audioService.isUsingHeadphones();
+    const samples = loadTimingSamples(headphones);
+    timingRef.current = { headphones, samples, bias: computeTimingBias(samples, beatMs) };
     currentXRef.current = 0;
     currentYRef.current = -90;
     triggerBallJump('center');
@@ -421,7 +440,7 @@ export function useRhythmEngine({
         const ctx = voicePlayback.getRhythmContext();
         const scheduledCtxTime =
           ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= LOOKAHEAD_MS + 20
-            ? ctx.currentTime + remainingMs / 1000
+            ? toAudioTime(audioClockRef.current, ctx, exerciseStartTimeRef.current + audioTime)
             : undefined;
         if (hit.instrument === 'kick') {
           voicePlayback.playKick(scheduledCtxTime);
@@ -468,7 +487,7 @@ export function useRhythmEngine({
       const ctx = voicePlayback.getRhythmContext();
       const scheduledCtxTime =
         ctx && ctx.state === 'running' && remainingMs > 0 && remainingMs <= LOOKAHEAD_MS + 20
-          ? ctx.currentTime + remainingMs / 1000
+          ? toAudioTime(audioClockRef.current, ctx, targetPerfTime)
           : undefined;
 
       voicePlayback.playMetronomeTick(scheduledCtxTime);
@@ -509,6 +528,7 @@ export function useRhythmEngine({
     setCountInNumber(null);
 
     const taps = userTapsRef.current;
+    if (taps.length > 0) saveTimingSamples(timingRef.current.headphones, timingRef.current.samples);
     if (taps.length === 0) {
       setScore(0);
       ballControls.rest(fromX, fromY);
@@ -519,7 +539,13 @@ export function useRhythmEngine({
       return;
     }
 
-    const finalScore = evaluateMetronomeTaps(pattern, taps, beatMs);
+    // Se aprueba o reprueba con los tiempos reales; el ajuste del teléfono solo mejora la nota de quien ya aprobó
+    const realScore = evaluateMetronomeTaps(
+      pattern,
+      taps.map((tap) => ({ ...tap, deviationMs: tap.realDeviationMs ?? tap.deviationMs })),
+      beatMs
+    );
+    const finalScore = realScore < 80 ? realScore : evaluateMetronomeTaps(pattern, taps, beatMs);
     setScore(finalScore);
 
     if (finalScore >= 80) {
@@ -603,7 +629,9 @@ export function useRhythmEngine({
       const expectedHit = pattern[currentTapIndex];
       const nearestPulseIndex = Math.round(tapTime / beatMs);
       const nearestPulseTime = nearestPulseIndex * beatMs;
-      const deviationMs = Math.abs(tapTime - nearestPulseTime);
+      const offsetMs = tapTime - nearestPulseTime;
+      const deviationMs = adjustDeviation(offsetMs, timingRef.current.bias, beatMs);
+      if (isLearnableTap(offsetMs, beatMs)) timingRef.current.samples.push(offsetMs);
       const isCorrectInstrument = Boolean(expectedHit && instrument === expectedHit.instrument);
 
       userTapsRef.current.push({
@@ -611,6 +639,7 @@ export function useRhythmEngine({
         instrument,
         pulseIndex: nearestPulseIndex,
         deviationMs,
+        realDeviationMs: Math.abs(offsetMs),
       });
 
       const side = instrument === 'kick' ? 'left' : 'right';

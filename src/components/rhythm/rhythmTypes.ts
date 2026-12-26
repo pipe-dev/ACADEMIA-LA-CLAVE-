@@ -27,6 +27,7 @@ export interface UserTapRecord {
   instrument: 'clap' | 'kick';
   pulseIndex?: number;
   deviationMs?: number;
+  realDeviationMs?: number; // sin el ajuste del teléfono: es la que decide si se aprueba
 }
 
 export interface RhythmBallController {
