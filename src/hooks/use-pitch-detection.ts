@@ -213,12 +213,10 @@ export const usePitchDetection = () => {
 
         // Fase 3: AudioContext Exclusivo para Análisis de Micrófono (sin salida a destination)
         // Aislado del contexto de reproducción para evitar que el OS detecte un grafo bidireccional de llamada.
-        const context = audioService.getMicAnalysisContext();
+        // Solo se conserva el anterior si hay una grabación en pausa que continuar en él.
+        const context = await audioService.openMicAnalysisContext(mediaRecorderRef.current?.state === 'paused');
         audioContextRef.current = context;
         isSharedContextRef.current = true;
-        if (context.state === 'suspended') {
-          await context.resume().catch(() => {});
-        }
 
         const source = context.createMediaStreamSource(stream);
         mediaStreamSourceRef.current = source;
@@ -263,10 +261,6 @@ export const usePitchDetection = () => {
         // Cadena de análisis: Mic -> HighPass (110Hz) -> Peaking EQ (1000Hz +5dB) -> LowPass (1800Hz) -> PreAmp -> Analyser
         // El micrófono NUNCA se conecta a context.destination para evitar que el OS active el modo llamada y ducking.
         source.connect(highpassFilter).connect(vocalMidPeaking).connect(lowpassFilter).connect(micBoostGain).connect(analyserRef.current);
-
-        if (context.state !== 'running') {
-          await context.resume().catch(() => {});
-        }
 
         // Fase 4: Bus de Mezcla para Grabación de Estudio (MediaStreamAudioDestinationNode)
         // Tras una pausa se retoma la misma grabación: el micrófono nuevo entra al destino que sigue vivo

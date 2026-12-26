@@ -207,6 +207,17 @@ async function run() {
     }
   }
 
+  // 10. Karaoke: contexto nuevo en cada canción, el mismo si continúa una grabación, y nunca se queda esperando
+  audioService.stopMicrophone();
+  const usedCtx = await audioService.openMicAnalysisContext(false);
+  assert.equal(await audioService.openMicAnalysisContext(true), usedCtx, 'la grabación en pausa sigue en su contexto');
+  assert.notEqual(await audioService.openMicAnalysisContext(false), usedCtx, 'una canción nueva estrena contexto');
+  assert.equal((usedCtx as any).state, 'closed');
+  const stuckCtx = (audioService as any).micCtx;
+  stuckCtx.state = 'suspended';
+  stuckCtx.resume = () => new Promise(() => {});
+  assert.equal(await audioService.openMicAnalysisContext(true), stuckCtx, 'un resume() que no responde no congela la carga');
+
   console.log('✅ microphone lifecycle: all tests passed');
   process.exit(0);
 }

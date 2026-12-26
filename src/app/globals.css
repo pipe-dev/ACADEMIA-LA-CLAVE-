@@ -1361,6 +1361,39 @@ html.ritmo-activo :is(body header, body nav, .academia-mapa) * {
   96% { transform: scaleY(0.1); }
 }
 
+/* Trineo de Papá Noel al abrir la app: 7 s cruzando; las luces de la cabecera empiezan al salir él */
+@keyframes sleighRide {
+  from { transform: translateX(-330px); }
+  to { transform: translateX(calc(100vw + 10px)); }
+}
+
+@keyframes sleighBob {
+  0%, 100% { transform: translateY(5px) rotate(-1.5deg); }
+  50% { transform: translateY(-7px) rotate(1deg); }
+}
+
+@keyframes sleighLegs {
+  0%, 49.9% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.sleigh-ride {
+  will-change: transform;
+  animation: sleighRide 7s linear 0.3s 1 both;
+}
+
+.sleigh-bob {
+  animation: sleighBob 1.6s ease-in-out infinite;
+}
+
+.sleigh-legs {
+  animation: sleighLegs 0.44s linear infinite;
+}
+
+.sleigh-legs-alt {
+  animation-delay: -0.22s;
+}
+
 @keyframes starLight {
   0%, 100% { opacity: 0.08; transform: scale(0.6); }
   50% { opacity: 0.95; transform: scale(1.1); }
@@ -1368,15 +1401,15 @@ html.ritmo-activo :is(body header, body nav, .academia-mapa) * {
 
 .santa-peek {
   transform: translateY(-102%);
-  animation: santaPeek 10s ease-in-out 0.6s 1 forwards;
+  animation: santaPeek 10s ease-in-out 7.4s 1 forwards;
 }
 
 .santa-travel {
-  animation: santaTravel 10s ease-in-out 0.6s 1 both;
+  animation: santaTravel 10s ease-in-out 7.4s 1 both;
 }
 
 .lights-unroll {
-  animation: lightsUnroll 10s ease-in-out 0.6s 1 both;
+  animation: lightsUnroll 10s ease-in-out 7.4s 1 both;
 }
 
 .light-blink {

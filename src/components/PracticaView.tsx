@@ -475,16 +475,20 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
 
       // 2. Iniciar detección de tono ANTES de play con el micrófono activado
       // para que la adquisición de hardware en iOS no interrumpa el audio que acaba de iniciar
-      if (!engine.isPlaybackMode && !engine.isDetecting) {
+      // Con la app minimizada no se abre el micrófono ni suena nada: queda lista y ▶ la arranca al volver
+      if (!document.hidden && !engine.isPlaybackMode && !engine.isDetecting) {
         const micStarted = await engine.startPitchDetection().catch(() => false);
         if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
         // Permiso denegado o micrófono ocupado: la interfaz no debe mostrarlo como activo
-        if (!micStarted) engine.setIsMicEnabled(false);
+        if (!micStarted && !document.hidden) engine.setIsMicEnabled(false);
       }
 
       // 3. Reproducción única y controlada (tras tener el stream de micrófono establecido)
-      await engine.vocalRemover.ensureContextActive?.();
-      const started = await engine.vocalRemover.play();
+      let started = false;
+      if (!document.hidden) {
+        await engine.vocalRemover.ensureContextActive?.();
+        started = await engine.vocalRemover.play();
+      }
       if (loadToken !== undefined && trackLoadTokenRef.current !== loadToken) return;
 
       // Consumir cortesía únicamente cuando la pista cargó y arrancó (o quedó lista en reproductor)
@@ -495,7 +499,7 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
         }
       }
 
-      if (started) {
+      if (started && !document.hidden) {
         engine.setIsPlaying(true);
         engine.setAutoplayBlocked(false);
       } else {

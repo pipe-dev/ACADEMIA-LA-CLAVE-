@@ -373,6 +373,13 @@ class AudioService {
     return this.getMicAnalysisContext();
   }
 
+  /** Contexto listo para analizar el micrófono del karaoke. keepCurrent: continuar en el que ya tiene una grabación */
+  public async openMicAnalysisContext(keepCurrent: boolean): Promise<AudioContext> {
+    const context = keepCurrent ? this.getMicAnalysisContext() : this.renewMicAnalysisContext();
+    await this.resumeMicContext();
+    return context;
+  }
+
   /** resume() puede no resolverse nunca en algunos navegadores: no dejar el micrófono esperándolo */
   private async resumeMicContext(): Promise<void> {
     if (!this.micCtx || this.micCtx.state === 'running') return;

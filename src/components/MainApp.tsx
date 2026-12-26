@@ -7,6 +7,7 @@ import { audioService } from '../utils/audioService';
 import { Header } from './Header';
 import { BottomNav } from './BottomNav';
 import { FabBatOnWeb, EvalFabSpiderWeb } from './ui/HalloweenDecorations';
+import { SantaSleigh } from './ui/SantaSleigh';
 import { ToastContainer } from './ToastNotification';
 import { OfflineSyncBanner } from './OfflineSyncBanner';
 import { TAB_ORDER } from './main-app/mainAppTypes';
@@ -304,6 +305,13 @@ export default function MainApp() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Navidad: Papá Noel cruza en trineo al abrir la app */}
+      {!showSplash && (
+        <SantaSleigh
+          quiet={activeTab !== 'academia' || selectedNode !== null || isVoiceEvalOpen || isVocalRangeOpen || isRecoveryExamOpen}
+        />
+      )}
 
       {/* Bottom Floating Navigation */}
       <BottomNav 
