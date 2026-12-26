@@ -528,6 +528,8 @@ class AudioService {
           video: false,
         });
 
+        // El saludo de Papá Noel se calla para no colarse en la afinación
+        window.dispatchEvent?.(new Event('laclave-mic-opening'));
         try {
           stream = await navigator.mediaDevices.getUserMedia(buildConstraints(preferredMicId));
         } catch (err1: any) {

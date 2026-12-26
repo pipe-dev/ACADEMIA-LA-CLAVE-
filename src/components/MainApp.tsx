@@ -306,12 +306,8 @@ export default function MainApp() {
         )}
       </AnimatePresence>
 
-      {/* Navidad: Papá Noel cruza en trineo al abrir la app */}
-      {!showSplash && (
-        <SantaSleigh
-          quiet={activeTab !== 'academia' || selectedNode !== null || isVoiceEvalOpen || isVocalRangeOpen || isRecoveryExamOpen}
-        />
-      )}
+      {/* Navidad: Papá Noel cruza en trineo con el primer toque */}
+      {!showSplash && <SantaSleigh />}
 
       {/* Bottom Floating Navigation */}
       <BottomNav 

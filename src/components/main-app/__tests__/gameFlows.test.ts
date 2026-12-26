@@ -541,10 +541,10 @@ async function run() {
   await startTest();
   assert.equal(micOpens, 2);
 
-  // 24. Temporadas: Navidad del 1 al 26 de diciembre, sin tocar Halloween
+  // 24. Temporadas: Navidad del 1 al 30 de diciembre, sin tocar Halloween
   const { isSeasonalEventActive } = await import('../../../utils/seasonalEvents');
   const navidad = (month: number, day: number, hour = 12) => isSeasonalEventActive('navidad', new Date(2026, month - 1, day, hour));
-  assert.deepEqual([navidad(11, 30, 23), navidad(12, 1, 0), navidad(12, 26, 23), navidad(12, 27, 0)], [false, true, true, false]);
+  assert.deepEqual([navidad(11, 30, 23), navidad(12, 1, 0), navidad(12, 30, 23), navidad(12, 31, 0)], [false, true, true, false]);
   assert.equal(isSeasonalEventActive('halloween', new Date(2026, 11, 25)), false);
   assert.equal(isSeasonalEventActive('halloween', new Date(2026, 9, 31)), true);
 
