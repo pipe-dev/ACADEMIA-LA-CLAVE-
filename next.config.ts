@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
     agentUpgrade: 'security',
   },
   env: {
-    NEXT_PUBLIC_APP_VERSION: 'v1.0.97',
+    NEXT_PUBLIC_APP_VERSION: 'v1.0.98',
     NEXT_PUBLIC_GIT_COMMIT: gitCommit,
   },
   generateBuildId: async () => {

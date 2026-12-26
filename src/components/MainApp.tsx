@@ -306,7 +306,7 @@ export default function MainApp() {
         )}
       </AnimatePresence>
 
-      {/* Navidad: Papá Noel cruza en trineo con el primer toque */}
+      {/* Navidad: Papá Noel cruza en trineo al abrir la app */}
       {!showSplash && <SantaSleigh />}
 
       {/* Bottom Floating Navigation */}

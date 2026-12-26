@@ -1,7 +1,6 @@
 'use client';
 import React from 'react';
 import { useSeasonalEventActive } from '../../utils/seasonalEvents';
-import { HangingSanta } from './santa3d';
 
 /** Compuerta estacional: solo dibuja mientras la temporada de Navidad está activa. */
 const ChristmasGate: React.FC<{ children: React.ReactNode }> = ({ children }) =>
@@ -84,8 +83,31 @@ export const SantaLightsGarland: React.FC = () => (
         <div className="ml-auto w-16 h-[76px] overflow-hidden">
           <div className="santa-peek w-full origin-top">
             {/* Dibujado de pie y girado 180°: el cuerpo queda arriba y el gorro cuelga */}
-            <svg viewBox="0 0 100 118" className="block w-full h-auto rotate-180">
-              <HangingSanta />
+            <svg viewBox="0 0 64 72" className="block w-full h-auto rotate-180">
+              {/* Abrigo */}
+              <path d="M10 72 Q10 54 32 54 Q54 54 54 72 Z" fill="#d62839" />
+              <rect x="28" y="56" width="8" height="16" fill="#fff" />
+              {/* Cara */}
+              <ellipse cx="32" cy="36" rx="15" ry="14" fill="#ffd9bd" />
+              <circle cx="22" cy="40" r="3" fill="#ff9d8a" opacity="0.75" />
+              <circle cx="42" cy="40" r="3" fill="#ff9d8a" opacity="0.75" />
+              {/* Barba y bigote */}
+              <path d="M16 38 Q15 62 32 64 Q49 62 48 38 Q44 45 32 43 Q20 45 16 38 Z" fill="#fff" stroke="#e2e8f0" strokeWidth="0.8" />
+              <path d="M32 43 Q26 39 20 44 Q26 49 32 45 Q38 49 44 44 Q38 39 32 43 Z" fill="#fff" stroke="#cbd5e1" strokeWidth="0.8" />
+              <path d="M28.5 49 Q32 53 35.5 49 Z" fill="#b4232f" />
+              <circle cx="32" cy="40" r="2.8" fill="#f28b74" />
+              {/* Ojos */}
+              <g className="santa-blink">
+                <circle cx="26" cy="34" r="2" fill="#2b1a12" />
+                <circle cx="38" cy="34" r="2" fill="#2b1a12" />
+              </g>
+              {/* Gorro */}
+              <path d="M16 27 Q20 7 41 8 Q49 11 50 17 Q44 15 44 18 Q48 22 48 27 Z" fill="#d62839" />
+              <rect x="13" y="23.5" width="38" height="7.5" rx="3.75" fill="#fff" stroke="#e2e8f0" strokeWidth="0.8" />
+              <circle cx="50" cy="19" r="4.5" fill="#fff" stroke="#e2e8f0" strokeWidth="0.8" />
+              {/* Guantes agarrados al borde */}
+              <circle cx="9" cy="65" r="5.5" fill="#2f855a" />
+              <circle cx="55" cy="65" r="5.5" fill="#2f855a" />
             </svg>
           </div>
         </div>
