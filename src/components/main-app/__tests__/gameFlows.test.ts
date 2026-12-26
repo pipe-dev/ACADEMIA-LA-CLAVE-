@@ -477,6 +477,9 @@ async function run() {
   assert.match(catalogText(true), /Buscando canciones/);
   assert.doesNotMatch(catalogText(true), /No encontramos/);
   assert.match(catalogText(false), /No encontramos/);
+  define('navigator', { onLine: false, userAgent: 'test' });
+  assert.match(catalogText(false), /No tienes conexión/);
+  define('navigator', { onLine: true, userAgent: 'test' });
 
   // 20. Insignias: se encuentran aunque se escriba sin tildes
   const { ProgresoBadgesSection } = await import('../../progreso/ProgresoBadgesSection');
@@ -544,6 +547,29 @@ async function run() {
   assert.deepEqual([navidad(11, 30, 23), navidad(12, 1, 0), navidad(12, 26, 23), navidad(12, 27, 0)], [false, true, true, false]);
   assert.equal(isSeasonalEventActive('halloween', new Date(2026, 11, 25)), false);
   assert.equal(isSeasonalEventActive('halloween', new Date(2026, 9, 31)), true);
+
+  // 25. Karaoke: el puntaje depende del tiempo cantado, no de los cuadros por segundo del celular
+  const { useKaraokeScoring } = await import('../../practica/useKaraokeScoring');
+  const realNow = performance.now;
+  const singFor = (fps: number, seconds: number, breathMs: number) => {
+    let clock = 1000;
+    performance.now = () => clock;
+    const h = mount(() => useKaraokeScoring());
+    const run = (ms: number, isHit: boolean) => {
+      for (let i = 0; i < (ms * fps) / 1000; i++) { clock += 1000 / fps; h.current.handleHitUpdate(isHit); }
+    };
+    run(seconds * 1000, true);
+    run(breathMs, false);
+    return { score: h.current.score, combo: h.current.comboCount };
+  };
+  const at60 = singFor(60, 10, 400);
+  for (const fps of [30, 120]) {
+    const other = singFor(fps, 10, 400);
+    assert.ok(Math.abs(other.score - at60.score) <= at60.score * 0.03, `${fps} fps: ${other.score} frente a ${at60.score}`);
+    assert.ok(other.combo > 0, 'una respiración corta no rompe la racha');
+    assert.equal(singFor(fps, 2, 700).combo, 0);
+  }
+  performance.now = realNow;
 
   console.log('✅ game flows: all tests passed');
   process.exit(0);

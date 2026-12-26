@@ -55,7 +55,7 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
             <Volume2 className="w-5 h-5 text-emerald-500 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-[#d3e4fe]">
-                Música Ambient de Naturaleza
+                Música Ambiental de Naturaleza
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                 Sonidos relajantes que te calman mientras disfrutas tu app

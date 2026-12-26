@@ -29,9 +29,9 @@ export const SettingsDiagnosticLogs: React.FC<SettingsDiagnosticLogsProps> = ({
 
       {/* Diagnostics & Logs Section */}
       <div className="bg-slate-900/90 text-white p-4 rounded-2xl border border-slate-800 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-amber-400" />
+            <Terminal className="w-4 h-4 shrink-0 text-amber-400" />
             <span className="text-xs font-bold text-slate-200">Historial & Logs de Sistema</span>
             <span className="text-[10px] bg-amber-500/20 text-amber-300 font-extrabold px-2 py-0.5 rounded-full border border-amber-500/30">
               {logs.length}

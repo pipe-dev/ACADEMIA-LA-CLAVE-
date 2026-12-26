@@ -155,6 +155,7 @@ export function startAcademiaTour(onFinish?: () => void) {
   window.dispatchEvent(new CustomEvent('laclave_tour_section_started', { detail: { section: 'academia' } }));
   activeDriverInstance = driver({
     showProgress: true,
+    progressText: '{{current}} de {{total}}',
     animate: true,
     overlayColor: '#071322',
     overlayOpacity: 0.85,
@@ -249,6 +250,7 @@ export function startAfinadorTour(onFinish?: () => void) {
   window.dispatchEvent(new CustomEvent('laclave_tour_section_started', { detail: { section: 'afinador' } }));
   activeDriverInstance = driver({
     showProgress: true,
+    progressText: '{{current}} de {{total}}',
     animate: true,
     overlayColor: '#071322',
     overlayOpacity: 0.85,
@@ -325,6 +327,7 @@ export function startPracticaTour(onFinish?: () => void) {
   window.dispatchEvent(new CustomEvent('laclave_tour_section_started', { detail: { section: 'practica' } }));
   activeDriverInstance = driver({
     showProgress: true,
+    progressText: '{{current}} de {{total}}',
     animate: true,
     overlayColor: '#071322',
     overlayOpacity: 0.85,
@@ -410,6 +413,7 @@ export function startProgresoTour(onFinish?: () => void) {
   window.dispatchEvent(new CustomEvent('laclave_tour_section_started', { detail: { section: 'progreso' } }));
   activeDriverInstance = driver({
     showProgress: true,
+    progressText: '{{current}} de {{total}}',
     animate: true,
     overlayColor: '#071322',
     overlayOpacity: 0.85,

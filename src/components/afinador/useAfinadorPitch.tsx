@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { audioService } from '../../utils/audioService';
+import { notifyMicError } from '../../utils/micErrorToast';
 import {
   calculateCentsOff,
   getOctaveDisplacement,
@@ -500,6 +501,7 @@ export function useAfinadorPitch({
           ? 'No se detectó ningún micrófono'
           : 'Toca para activar micrófono'
       );
+      notifyMicError();
       return false;
     }
   }, [userLives, isTuningActive, onOpenRecoveryExam]);

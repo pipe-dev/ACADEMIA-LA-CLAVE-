@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Search, Music2, Loader2, Play, X } from 'lucide-react';
 import { CatalogTrack } from './practicaTypes';
@@ -38,6 +38,14 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
   zenMode = false
 }) => {
   const [failedImageIds, setFailedImageIds] = useState<Set<string>>(new Set());
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  // Las carátulas que fallaron sin conexión se vuelven a intentar al recuperarla
+  useEffect(() => {
+    const retryImages = () => setFailedImageIds(new Set());
+    window.addEventListener('online', retryImages);
+    return () => window.removeEventListener('online', retryImages);
+  }, []);
 
   return (
     <div className="space-y-4">
@@ -194,12 +202,16 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
             </div>
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                {searchQuery
+                {searchQuery && isOffline
+                  ? 'No tienes conexión a internet'
+                  : searchQuery
                   ? `No encontramos canciones para "${searchQuery}"`
                   : 'No hay canciones en esta categoría'}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
-                {searchQuery
+                {searchQuery && isOffline
+                  ? 'Conéctate para buscar canciones e inténtalo de nuevo.'
+                  : searchQuery
                   ? 'Intenta buscar por el título de la canción, nombre del artista o explora las categorías del catálogo.'
                   : 'Selecciona otra categoría o usa el buscador para encontrar tus canciones favoritas.'}
               </p>

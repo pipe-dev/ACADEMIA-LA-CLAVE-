@@ -431,7 +431,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }}
           className="w-full py-3 rounded-2xl border border-red-500/20 text-red-500 font-heading font-bold text-xs cursor-pointer transition-colors"
         >
-          Cerrar Sesion
+          Cerrar Sesión
         </button>
 
         {/* Minimalist Build & Version Footer */}

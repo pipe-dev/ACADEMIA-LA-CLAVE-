@@ -1,6 +1,11 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { ComboTextItem } from './practicaTypes';
 
+// Se mide en tiempo y no en cuadros: a 120 Hz se puntuaba el doble y a 30 cuadros por segundo, la mitad
+const HIT_STEP_MS = 1000 / 12;
+const MISS_TOLERANCE_MS = 460;
+const MAX_FRAME_MS = HIT_STEP_MS;
+
 export function useKaraokeScoring() {
   const [score, setScore] = useState<number>(0);
   const [comboCount, setComboCount] = useState<number>(0);
@@ -8,8 +13,9 @@ export function useKaraokeScoring() {
   const [comboTexts, setComboTexts] = useState<ComboTextItem[]>([]);
   const [earnedStars, setEarnedStars] = useState<number>(0);
 
-  const hitFramesCountRef = useRef<number>(0);
-  const missFramesRef = useRef<number>(0);
+  const hitMsRef = useRef<number>(0);
+  const missMsRef = useRef<number>(0);
+  const lastFrameAtRef = useRef<number>(0);
   const maxComboRef = useRef<number>(0);
   const comboIdCounter = useRef<number>(0);
   const scoreRef = useRef<number>(0);
@@ -27,13 +33,17 @@ export function useKaraokeScoring() {
   }, []);
 
   const handleHitUpdate = useCallback((isHit: boolean) => {
-    if (isHit) {
-      missFramesRef.current = 0;
-      hitFramesCountRef.current += 1;
+    const now = performance.now();
+    const frameMs = Math.min(MAX_FRAME_MS, now - lastFrameAtRef.current);
+    lastFrameAtRef.current = now;
 
-      // Cada ~5 cuadros de afinación sostenida (~80ms)
-      if (hitFramesCountRef.current >= 5) {
-        hitFramesCountRef.current = 0;
+    if (isHit) {
+      missMsRef.current = 0;
+      hitMsRef.current += frameMs;
+
+      // Cada ~83 ms de afinación sostenida
+      if (hitMsRef.current >= HIT_STEP_MS) {
+        hitMsRef.current -= HIT_STEP_MS;
 
         setComboCount((prev) => {
           const nextCombo = prev + 1;
@@ -83,10 +93,10 @@ export function useKaraokeScoring() {
         setScore((prev) => prev + 12 * multiplier);
       }
     } else {
-      missFramesRef.current += 1;
-      // Tolerancia: La racha se mantiene durante pausas de respiración cortas (~450ms / 28 cuadros)
-      if (missFramesRef.current > 28) {
-        hitFramesCountRef.current = 0;
+      missMsRef.current += frameMs;
+      // Tolerancia: La racha se mantiene durante pausas de respiración cortas
+      if (missMsRef.current > MISS_TOLERANCE_MS) {
+        hitMsRef.current = 0;
         setComboCount(0);
         if (multiplier !== 1) {
           setMultiplier(1);
@@ -102,8 +112,8 @@ export function useKaraokeScoring() {
     setComboCount(0);
     setMultiplier(1);
     setComboTexts([]);
-    hitFramesCountRef.current = 0;
-    missFramesRef.current = 0;
+    hitMsRef.current = 0;
+    missMsRef.current = 0;
     maxComboRef.current = 0;
   }, []);
 
