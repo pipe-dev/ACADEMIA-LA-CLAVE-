@@ -205,6 +205,7 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
   const [tunerHistory, setTunerHistory] = useState<TunerHistoryItem[]>([]);
   const pitchSamplesRef = useRef<PitchSample[]>([]);
   const isMountedRef = useRef(true);
+  const isStartingRef = useRef(false);
   const processEvaluationRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -214,8 +215,8 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
     try {
       const saved = localStorage.getItem('laclave_tuned_history');
       if (saved) {
-        const parsed: TunerHistoryItem[] = JSON.parse(saved);
-        setTunerHistory(parsed);
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) setTunerHistory(parsed as TunerHistoryItem[]);
       }
     } catch (e) {
       console.warn('Could not read tuner history for voice evaluation:', e);
@@ -234,6 +235,9 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
   };
 
   const startTest = async () => {
+    // Un segundo toque mientras se pide el permiso abría el micrófono dos veces
+    if (isStartingRef.current || isRecording) return;
+    isStartingRef.current = true;
     audioService.playClickSound();
     pitchSamplesRef.current = [];
     setLivePitch(null);
@@ -250,6 +254,8 @@ export const VoiceEvalModal: React.FC<VoiceEvalModalProps> = ({
           timestamp: Date.now(),
         });
       }
+    }).finally(() => {
+      isStartingRef.current = false;
     });
 
     if (!isMountedRef.current) {

@@ -154,7 +154,7 @@ export const HeaderRightControls: React.FC<HeaderRightControlsProps> = ({
                   : 'bg-[#eff4ff] dark:bg-[#102034] border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 ')
           }`}
           title={ambientSound ? 'Desactivar Música Ambiental de Naturaleza' : 'Activar Música Ambiental (Sonidos de la Naturaleza)'}
-          aria-label="Toggle Ambient Nature Sound"
+          aria-label={ambientSound ? 'Desactivar sonido ambiental' : 'Activar sonido ambiental'}
         >
           {ambientSound ? (
             <Volume2 className={`w-4 h-4 ${zenMode ? 'text-[#e5b83b]' : 'text-emerald-600 dark:text-emerald-400'}`} />
@@ -181,7 +181,7 @@ export const HeaderRightControls: React.FC<HeaderRightControlsProps> = ({
               : 'bg-[#eff4ff] dark:bg-[#102034] border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 '
           }`}
           title={zenMode ? 'Desactivar Enfoque Nocturno' : 'Activar Enfoque Nocturno (Modo Zen)'}
-          aria-label="Toggle Zen Mode"
+          aria-label={zenMode ? 'Desactivar modo zen' : 'Activar modo zen'}
         >
           <Sparkles className={`w-4 h-4 ${zenMode ? 'fill-[#161719] text-[#161719]' : ''}`} />
           {zenMode && (
@@ -210,7 +210,7 @@ export const HeaderRightControls: React.FC<HeaderRightControlsProps> = ({
                   : 'bg-indigo-50/90 border-indigo-200/80 justify-start')
           }`}
           title={darkMode ? 'Modo Oscuro Activo - Cambiar a Modo Claro' : 'Modo Claro Activo - Cambiar a Modo Oscuro'}
-          aria-label="Toggle dark mode"
+          aria-label={darkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
         >
           <motion.div
             layout

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { audioService } from '../utils/audioService';
+import { markVocalRangeCheckCompleted } from '../utils/vocalRangeHelper';
 import {
   voicePlayback,
   generateUserNotePool,
@@ -299,6 +300,7 @@ export const AfinadorView: React.FC<AfinadorViewProps> = ({
       localStorage.setItem('laclave_vocal_range_classification', data.classification);
       localStorage.setItem('laclave_voice_gender', data.gender);
     } catch {}
+    markVocalRangeCheckCompleted();
 
     if (onUpdateStats) {
       onUpdateStats({

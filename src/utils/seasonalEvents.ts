@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 /**
  * Temporadas decorativas configurables por rango de fechas (Mes-Día, ambas incluidas).
  * Halloween: 15 de octubre -> 2 de noviembre.
+ * Navidad: 1 de diciembre -> 26 de diciembre.
  */
-export type SeasonalEvent = 'halloween';
+export type SeasonalEvent = 'halloween' | 'navidad';
 
 interface SeasonalEventRange {
   key: SeasonalEvent;
@@ -14,6 +15,7 @@ interface SeasonalEventRange {
 
 const SEASONAL_EVENT_RANGES: SeasonalEventRange[] = [
   { key: 'halloween', start: '10-15', end: '11-02' },
+  { key: 'navidad', start: '12-01', end: '12-26' },
 ];
 
 const toMonthDay = (date: Date): number => (date.getMonth() + 1) * 100 + date.getDate();

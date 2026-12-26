@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { TabType } from '../types';
 import { audioService } from '../utils/audioService';
+import { WarmStarLights } from './ui/ChristmasDecorations';
 
 interface BottomNavProps {
   activeTab: TabType;
@@ -73,6 +74,7 @@ const BottomNavComponent: React.FC<BottomNavProps> = ({
           : 'bg-white dark:bg-[#0b1c30] border-slate-200 dark:border-slate-800 shadow-[0px_-6px_25px_0px_rgba(0,0,0,0.08)]'
       }`}
     >
+      <WarmStarLights />
       {NAV_ITEMS.map((item) => {
         const isActive = optimisticTab === item.id;
         const hasRedDot = item.id === 'progreso' && progressBadgeCount > 0;

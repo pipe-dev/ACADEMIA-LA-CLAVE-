@@ -148,7 +148,9 @@
   .zen-mode .dark\:bg-slate-800\/80,
   .zen-mode .dark\:bg-slate-700,
   .zen-mode .bg-white\/90,
-  .zen-mode .bg-white\/80 {
+  .zen-mode .bg-white\/80,
+  .zen-mode .dark\:bg-slate-900\/70,
+  .zen-mode .dark\:bg-\[\#08121f\] {
     background-color: #26292f !important;
     border-color: #383c44 !important;
     color: #f0ebe1 !important;
@@ -337,6 +339,17 @@
     background-color: #2c3038 !important;
     background-image: none !important;
     color: #f0ebe1 !important;
+  }
+
+  /* Barras de progreso: con el gris de arriba no se distinguían del fondo */
+  .zen-mode .h-full.bg-emerald-500 {
+    background-color: #e5b83b !important;
+  }
+
+  /* Texto oscuro también dentro de los botones amarillos, no solo en el propio botón */
+  .zen-mode :is(.bg-indigo-600, .bg-indigo-500, .bg-blue-600, .bg-teal-600, .bg-\[\#4648d4\], .bg-\[\#e5b83b\]) .font-heading,
+  .zen-mode .font-heading:is(.bg-\[\#e5b83b\]) {
+    color: #161719 !important;
   }
 
   /* Override pulse-ring to rotary yellow in Zen Mode */
@@ -1293,4 +1306,53 @@ nextjs-portal,
   78% { transform: translateY(0px) rotate(-0.8deg) scaleX(1); }
   87% { transform: translateY(0px) rotate(1.6deg) scaleX(0.95); }
   100% { transform: translateY(0px) rotate(-0.8deg) scaleX(1); }
+}
+
+/* Navidad: Papá Noel se asoma por la cabecera y las estrellas se encienden en la barra inferior */
+@keyframes santaPeek {
+  0%, 30%, 100% { transform: translateY(-102%) rotate(0deg); }
+  36%, 42% { transform: translateY(-48%) rotate(0deg); }
+  50% { transform: translateY(-4%) rotate(0deg); }
+  56% { transform: translateY(-4%) rotate(5deg); }
+  62% { transform: translateY(-4%) rotate(-5deg); }
+  68%, 74% { transform: translateY(-4%) rotate(0deg); }
+  82% { transform: translateY(-102%) rotate(0deg); }
+}
+
+@keyframes santaBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+@keyframes starLight {
+  0%, 100% { opacity: 0.08; transform: scale(0.6); }
+  50% { opacity: 0.95; transform: scale(1.1); }
+}
+
+.santa-peek {
+  transform: translateY(-102%);
+  animation: santaPeek 14s ease-in-out infinite;
+}
+
+.santa-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: santaBlink 2.8s linear infinite;
+}
+
+.star-light {
+  opacity: 0.08;
+  animation: starLight 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-peek,
+  .santa-blink,
+  .star-light {
+    animation: none;
+  }
+
+  .star-light {
+    opacity: 0.7;
+  }
 }

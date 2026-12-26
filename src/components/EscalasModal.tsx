@@ -167,7 +167,7 @@ export const EscalasModal: React.FC<EscalasModalProps> = ({
           {isPlayingScale ? (
             <>
               <Pause className="w-4 h-4 fill-white" />
-              <span>Pausar Escala</span>
+              <span>Detener Escala</span>
             </>
           ) : (
             <>

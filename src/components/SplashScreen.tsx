@@ -369,7 +369,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           ) : (
             <DownloadCloud className="w-4 h-4 text-emerald-300 animate-pulse" />
           )}
-          <span>{isFullyDownloaded ? 'Listo para cantar sin conexión' : 'Preparando tu academia vocal'}</span>
+          <span>{isFullyDownloaded ? 'Listo para cantar' : 'Preparando tu academia vocal'}</span>
         </div>
       </div>
 

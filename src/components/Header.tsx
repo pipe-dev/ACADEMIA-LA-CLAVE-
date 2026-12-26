@@ -7,6 +7,7 @@ import { HeaderStreakModal } from './header/HeaderStreakModal';
 import { HeaderLivesModal } from './header/HeaderLivesModal';
 
 import { WitchHat, LogoBat, HangingSpider } from './ui/HalloweenDecorations';
+import { PeekingSanta } from './ui/ChristmasDecorations';
 
 export type { HeaderProps } from './header/headerTypes';
 
@@ -31,10 +32,16 @@ const HeaderComponent: React.FC<HeaderProps> = ({
   const [isLivesModalOpen, setIsLivesModalOpen] = useState<boolean>(false);
 
   const streak = userStats.streak || 0;
+  // En pantallas estrechas el nombre cede su sitio para que no se parta ni se salgan los botones
+  const titleFitClass = zenMode
+    ? (streak >= 10 || !isOnline ? 'max-[429px]:hidden' : 'max-[389px]:hidden')
+    : (streak >= 7 || !isOnline ? 'max-[399px]:hidden' : 'max-[359px]:hidden');
 
   return (
     <>
       <header className="fixed top-0 left-0 right-0 z-40 bg-white dark:bg-[#0b1c30] px-4 pt-[calc(var(--safe-top,env(safe-area-inset-top,0px))+0.625rem)] pb-2.5 border-b border-slate-200 dark:border-slate-800 shadow-[0px_2px_10px_0px_rgba(0,0,0,0.05)] flex items-center justify-between transition-colors max-w-lg mx-auto overflow-visible">
+        {headerReady && <PeekingSanta className="left-[72%] -translate-x-1/2" />}
+
         {/* Left: Avatar & Title */}
         <div 
           id="tour-header-profile"
@@ -63,11 +70,11 @@ const HeaderComponent: React.FC<HeaderProps> = ({
           </div>
 
           {/* Logo with Bat and Spider hanging from the last P */}
-          <div className="relative">
+          <div className={`relative ${titleFitClass}`}>
             {headerReady && (
               <LogoBat className="absolute -top-[13px] sm:-top-[15px] left-[40%] sm:left-[42%] w-[42px] sm:w-[48px] h-auto max-w-none z-20" />
             )}
-            <h1 className={`font-heading font-bold text-base md:text-lg leading-tight transition-colors ${
+            <h1 className={`font-heading font-bold text-base md:text-lg leading-tight whitespace-nowrap transition-colors ${
               zenMode
                 ? 'text-[#f0ebe1]'
                 : 'text-[#2c2abc] dark:text-[#c0c1ff]'

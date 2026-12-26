@@ -93,8 +93,10 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
     <div
       style={{
         paddingTop: 'calc(4.5rem + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)))',
+        // El contenido ya reserva el alto de la cabecera: sin esto el hueco salía dos veces
+        marginBottom: 'calc(-4.5rem - max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)))',
       }}
-      className="w-full max-w-md mx-auto px-4"
+      className="w-full max-w-md mx-auto px-4 relative z-10"
     >
       {/* Toast 1: Sync Success Notification */}
       {syncToast && (
@@ -133,7 +135,7 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
                 <span>Modo Offline Activo</span>
                 {pendingQueueCount > 0 && (
                   <span className="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded-full font-black">
-                    {pendingQueueCount} pendientes
+                    {pendingQueueCount} {pendingQueueCount === 1 ? 'pendiente' : 'pendientes'}
                   </span>
                 )}
               </div>

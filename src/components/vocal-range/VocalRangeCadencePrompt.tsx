@@ -52,12 +52,13 @@ export const VocalRangeCadencePrompt: React.FC<VocalRangeCadencePromptProps> = (
               : 'bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 text-rose-500 dark:text-rose-400'
           }`}
           title="Posponer"
+          aria-label="Posponer"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Top Icon Pill */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pr-11">
           <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-xs shrink-0 ${
             zenMode
               ? 'bg-[#26292f] text-[#e5b83b] border border-[#383c44]'

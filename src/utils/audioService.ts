@@ -1184,7 +1184,13 @@ class AudioService {
   /**
    * Play UI tap click feedback
    */
+  private lastClickSoundAt = -Infinity;
+
   public playClickSound() {
+    // El aviso global y el propio botón lo piden en el mismo toque: sonaba dos veces a la vez
+    const calledAt = performance.now();
+    if (calledAt - this.lastClickSoundAt < 40) return;
+    this.lastClickSoundAt = calledAt;
     this.vibrate(12);
     try {
       this.initCtx();

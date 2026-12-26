@@ -40,21 +40,21 @@ export const ProgresoLevelCard: React.FC<ProgresoLevelCardProps> = ({
         ? 'bg-[#1b1c1e] border border-[#2e3138]'
         : 'bg-white dark:bg-[#102034] border border-slate-100 dark:border-[#1b2b3f]'
     }`}>
-      <div className="flex items-start justify-between">
-        <div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
           <span className={`text-xs font-bold uppercase tracking-wider ${
             zenMode ? 'text-[#e5b83b]' : 'text-slate-500 dark:text-[#c6c5d7]'
           }`}>
             Nivel {userStats.level}
           </span>
-          <h2 className={`font-heading font-extrabold text-2xl leading-snug mt-0.5 ${
+          <h2 className={`font-heading font-extrabold text-2xl max-[359px]:text-lg leading-snug mt-0.5 ${
             zenMode ? 'text-[#f0ebe1]' : 'text-[#0b1c30] dark:text-[#d3e4fe]'
           }`}>
             {userStats.levelTitle}
           </h2>
         </div>
 
-        <div className="text-right flex flex-col items-end">
+        <div className="text-right flex flex-col items-end shrink-0">
           <span className={`font-heading font-bold text-sm ${
             zenMode ? 'text-[#e5b83b]' : 'text-[#2c2abc] dark:text-[#c0c1ff]'
           }`}>

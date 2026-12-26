@@ -114,7 +114,7 @@ export const KaraokeControlsPanel: React.FC<KaraokeControlsPanelProps> = ({
             title={isMicEnabled ? 'Desactivar Micrófono' : 'Activar Micrófono'}
           >
             <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+              className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center transition-colors ${
                 isMicEnabled
                   ? 'bg-indigo-50 dark:bg-indigo-950/60 text-[#4648d4] dark:text-[#c0c1ff]'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-400'

@@ -514,6 +514,37 @@ async function run() {
   applySystemBarColor(false, false);
   assert.equal(zenBoot.color(), '#f8f9ff');
 
+  define('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+
+  // 22. Un toque suena una vez, aunque lo pidan a la vez el aviso global y el propio botón
+  let clicks = 0;
+  const realVibrate = audioService.vibrate;
+  audioService.vibrate = () => { clicks++; };
+  (audioService as any).lastClickSoundAt = -Infinity;
+  audioService.playClickSound();
+  audioService.playClickSound();
+  assert.equal(clicks, 1);
+  audioService.vibrate = realVibrate;
+
+  // 23. Evaluar mi voz: tocar dos veces mientras se pide el permiso abre el micrófono una sola vez
+  const { VoiceEvalModal } = await import('../../VoiceEvalModal');
+  let micOpens = 0;
+  (audioService as any).startMicrophone = () => { micOpens++; return Promise.resolve(false); };
+  localStorage.setItem('laclave_tuned_history', '{"roto":true}');
+  const voiceEval = mount(() => (VoiceEvalModal as any)({ onClose: noop, isEmbeddedView: true }));
+  const startTest = () => find(voiceEval.current, (n) => n.props?.onStartTest).props.onStartTest();
+  await Promise.all([startTest(), startTest()]);
+  assert.equal(micOpens, 1);
+  await startTest();
+  assert.equal(micOpens, 2);
+
+  // 24. Temporadas: Navidad del 1 al 26 de diciembre, sin tocar Halloween
+  const { isSeasonalEventActive } = await import('../../../utils/seasonalEvents');
+  const navidad = (month: number, day: number, hour = 12) => isSeasonalEventActive('navidad', new Date(2026, month - 1, day, hour));
+  assert.deepEqual([navidad(11, 30, 23), navidad(12, 1, 0), navidad(12, 26, 23), navidad(12, 27, 0)], [false, true, true, false]);
+  assert.equal(isSeasonalEventActive('halloween', new Date(2026, 11, 25)), false);
+  assert.equal(isSeasonalEventActive('halloween', new Date(2026, 9, 31)), true);
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

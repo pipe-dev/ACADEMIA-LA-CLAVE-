@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { audioService } from '../utils/audioService';
+import { markVocalRangeCheckCompleted } from '../utils/vocalRangeHelper';
 import { formatDays } from '../utils/streakPrompt';
 import { X, Sliders, Check } from 'lucide-react';
 import {
@@ -264,6 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         localStorage.setItem('laclave_voice_gender', determinedGender);
         localStorage.setItem('laclave_vocal_range_classification', vocalRange);
         localStorage.setItem('laclave_vocal_range_saved', JSON.stringify(targetRangeData));
+        if (savedVocalRangeData?.classification !== vocalRange) markVocalRangeCheckCompleted();
       }
 
       const statsStr = localStorage.getItem('laclave_user_stats_v6');

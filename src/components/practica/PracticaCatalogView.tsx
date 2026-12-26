@@ -143,7 +143,7 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
             </span>
             {!searchQuery && (
               <span
-                className={`text-[9px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
+                className={`text-[9px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 whitespace-nowrap shrink-0 ${
                   zenMode
                     ? 'bg-[#26292f] text-[#e5b83b] border-[#e5b83b]/30'
                     : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
@@ -160,7 +160,7 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
           </h3>
           {isLoadingCatalog && (
             <div
-              className={`flex items-center gap-1 text-[11px] font-medium animate-pulse ${
+              className={`flex items-center gap-1 ml-2 shrink-0 text-[11px] font-medium animate-pulse ${
                 zenMode ? 'text-[#e5b83b]' : 'text-[#4648d4]'
               }`}
             >

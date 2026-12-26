@@ -173,6 +173,7 @@ export const KaraokeStageHero: React.FC<KaraokeStageHeroProps> = ({
         <div className="relative flex flex-col items-center">
           <button
             onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pausar canción' : 'Reproducir canción'}
             className="organic-shape w-14 h-14 bg-[#4648d4] text-white flex items-center justify-center press-effect transition-all cursor-pointer shadow-[0_5px_0_0_#282a9e] group border-2 border-white/30 shrink-0"
           >
             {isPlaying ? (

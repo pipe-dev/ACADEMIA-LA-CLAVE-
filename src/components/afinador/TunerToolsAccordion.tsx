@@ -65,7 +65,7 @@ export const TunerToolsAccordion: React.FC<TunerToolsAccordionProps> = ({
                 Aparatos y Programas de Práctica
               </h3>
               <span
-                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                   zenMode
                     ? 'bg-[#26292f] text-[#e5b83b] border border-[#e5b83b]/30'
                     : 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'

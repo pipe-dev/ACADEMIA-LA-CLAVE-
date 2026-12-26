@@ -240,6 +240,7 @@ export const AcademiaUnitCard: React.FC<AcademiaUnitCardProps> = ({
                 id={index === 0 && i === 0 ? 'tour-academia-first-node' : undefined}
                 onClick={(e) => onNodeClick(node, e)}
                 data-locked={isLocked ? 'true' : undefined}
+                aria-label={`${node.title}${isLocked ? ' (bloqueada)' : isCompleted ? ' (completada)' : ''}`}
                 animate={
                   isThisNodeCelebrating
                     ? {

@@ -76,7 +76,7 @@ export const TunerSphereCard: React.FC<TunerSphereCardProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             {tunerMode === 'libre' && (
               <h2
-                className={`font-heading font-bold text-lg whitespace-nowrap truncate ${
+                className={`font-heading font-bold text-lg max-[379px]:text-[13px] whitespace-nowrap truncate ${
                   zenMode ? 'text-[#f0ebe1]' : 'text-[#2c2abc] dark:text-[#c0c1ff]'
                 }`}
               >
