@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, Moon, Star } from 'lucide-react';
 import { audioService } from '../utils/audioService';
 
@@ -10,6 +10,12 @@ interface ZenOverlayProps {
 
 export const ZenOverlay: React.FC<ZenOverlayProps> = ({ show, onFinished }) => {
   const [animState, setAnimState] = useState<'idle' | 'enter' | 'exit'>('idle');
+
+  // La app se redibuja mientras dura la animación: sin esto empezaba de nuevo y repetía la campana
+  const onFinishedRef = useRef(onFinished);
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
+  }, [onFinished]);
 
   useEffect(() => {
     let finishTimer: ReturnType<typeof setTimeout> | null = null;
@@ -22,7 +28,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ show, onFinished }) => {
         setAnimState('exit');
         finishTimer = setTimeout(() => {
           setAnimState('idle');
-          onFinished();
+          onFinishedRef.current();
         }, 600);
       }, 2000);
 
@@ -33,7 +39,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ show, onFinished }) => {
     } else {
       setAnimState('idle');
     }
-  }, [show, onFinished]);
+  }, [show]);
 
   if (animState === 'idle') return null;
 

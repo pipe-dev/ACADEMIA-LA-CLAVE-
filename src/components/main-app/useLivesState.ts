@@ -95,7 +95,7 @@ export function useLivesState({
       type: 'warning',
       title: 'Perdiste 1 vida',
       description: expected.lives > 0
-        ? `Te quedan ${expected.lives} de ${MAX_LIVES} vidas`
+        ? `${expected.lives === 1 ? 'Te queda' : 'Te quedan'} ${expected.lives} de ${MAX_LIVES} vidas`
         : '¡Te has quedado sin vidas! Entrena o recarga en la tienda para continuar',
     });
   };

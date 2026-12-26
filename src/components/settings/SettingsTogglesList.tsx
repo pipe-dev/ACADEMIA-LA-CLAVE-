@@ -66,6 +66,8 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
           <button
             type="button"
             onClick={onToggleAmbientSound}
+            role="switch"
+            aria-checked={ambientSound}
             aria-label="Alternar música ambient de naturaleza"
             className={`w-12 h-6.5 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0 ${
               ambientSound ? 'bg-emerald-600 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
@@ -94,6 +96,8 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
           <button
             type="button"
             onClick={onToggleZenMode}
+            role="switch"
+            aria-checked={zenMode}
             aria-label="Alternar modo zen"
             className={`w-12 h-6.5 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0 ${
               zenMode ? 'bg-amber-600 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
@@ -143,6 +147,8 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
+            role="switch"
+            aria-checked={darkMode}
             aria-label="Alternar modo oscuro"
             className={`w-12 h-6.5 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0 ${
               darkMode ? 'bg-[#4648d4] justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
@@ -200,6 +206,8 @@ export const SettingsTogglesList: React.FC<SettingsTogglesListProps> = ({
         <button
           type="button"
           onClick={onToggleWakeLock}
+          role="switch"
+          aria-checked={wakeLockActive}
           aria-label="Alternar mantener pantalla encendida"
           className={`w-12 h-6.5 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0 ${
             wakeLockActive ? 'bg-amber-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'

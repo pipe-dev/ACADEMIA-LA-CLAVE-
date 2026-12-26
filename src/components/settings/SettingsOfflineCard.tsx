@@ -44,7 +44,7 @@ export const SettingsOfflineCard: React.FC<SettingsOfflineCardProps> = ({
           }`}
         >
           {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-          {isOnline ? 'En Línea (Sincronizado)' : 'Sin Conexión (Cola Local)'}
+          {isOnline ? (queueCount > 0 ? 'En Línea (Por sincronizar)' : 'En Línea (Sincronizado)') : 'Sin Conexión (Cola Local)'}
         </span>
       </div>
 

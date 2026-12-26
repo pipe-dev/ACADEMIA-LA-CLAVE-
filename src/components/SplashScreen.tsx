@@ -408,6 +408,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               <form onSubmit={handleConfirmName} className="space-y-3 pt-1">
                 <input
                   type="text"
+                  aria-label="Tu nombre o apodo"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   placeholder="Tu nombre o apodo"

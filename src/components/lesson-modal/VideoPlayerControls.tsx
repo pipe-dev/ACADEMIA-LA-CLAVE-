@@ -161,6 +161,7 @@ export const VideoPlayerControls: React.FC<VideoPlayerControlsProps> = ({
           </span>
           <input
             type="range"
+            aria-label="Posición del video"
             min={0}
             max={duration || 100}
             value={currentTime}

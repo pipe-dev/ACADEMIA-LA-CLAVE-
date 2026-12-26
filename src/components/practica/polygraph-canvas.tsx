@@ -101,9 +101,12 @@ export function PolygraphCanvas({
         return;
       }
 
-      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
+      // El lienzo solo guarda enteros: sin redondear, con densidad 2.625 se recreaba en cada cuadro
+      const pixelWidth = Math.round(width * dpr);
+      const pixelHeight = Math.round(height * dpr);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
       }
 
       ctx.save();

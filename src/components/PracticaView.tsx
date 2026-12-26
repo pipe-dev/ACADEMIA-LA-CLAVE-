@@ -258,9 +258,10 @@ export const PracticaView: React.FC<PracticaViewProps> = ({
       return;
     }
 
+    // Desde la primera letra: si no, durante la espera se leía "No encontramos canciones"
+    setIsSearching(true);
     const timer = setTimeout(async () => {
       if (searchReqIdRef.current !== currentReqId) return;
-      setIsSearching(true);
       try {
         const mapped = await searchTracks(trimmed);
         if (searchReqIdRef.current !== currentReqId) return;

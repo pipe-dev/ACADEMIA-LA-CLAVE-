@@ -463,6 +463,57 @@ async function run() {
     assert.doesNotMatch(getRandomPracticeNotificationMessage(0).body, /\b0\b/);
   }
 
+  // 19. Karaoke: mientras busca no dice "No encontramos canciones"
+  const { PracticaCatalogView } = await import('../../practica/PracticaCatalogView');
+  const catalogText = (isSearching: boolean) => {
+    const texts: string[] = [];
+    const view = mount(() => (PracticaCatalogView as any)({
+      searchQuery: 'tusa', onSearchChange: noop, selectedCategory: 'Todos', onSelectCategory: noop,
+      displayedCatalog: [], isLoadingCatalog: false, isSearching, onSelectTrack: noop,
+    }));
+    find(view.current, (n) => { texts.push(...[n.props?.children].flat().filter((c: any) => typeof c === 'string')); return false; });
+    return texts.join(' ');
+  };
+  assert.match(catalogText(true), /Buscando canciones/);
+  assert.doesNotMatch(catalogText(true), /No encontramos/);
+  assert.match(catalogText(false), /No encontramos/);
+
+  // 20. Insignias: se encuentran aunque se escriba sin tildes
+  const { ProgresoBadgesSection } = await import('../../progreso/ProgresoBadgesSection');
+  const lockedBadge = { id: 'b1', title: 'Afinación Perfecta', description: 'x', category: 'Técnica', unlocked: false, progress: 0, maxProgress: 1 };
+  const badges = mount(() => (ProgresoBadgesSection as any)({ allBadges: [lockedBadge] }));
+  const search = (value: string) => {
+    find(badges.current, (n) => n.props?.['aria-label'] === 'Buscar insignia').props.onChange({ target: { value } });
+    return Boolean(find(badges.current, (n) => n.key === 'b1'));
+  };
+  assert.equal(search('afinacion '), true);
+  assert.equal(search('ritmo'), false);
+
+  // 21. Barras del sistema: siguen el tema de la app, no el del teléfono, y nunca hay dos etiquetas
+  const { SYSTEM_BARS_BOOT_SCRIPT, applySystemBarColor } = await import('../../../utils/systemBars');
+  const bootBars = (pathname: string, saved: Record<string, string>) => {
+    const metas: any[] = [];
+    const classes = new Set<string>();
+    const doc = {
+      documentElement: { classList: { add: (c: string) => classes.add(c) } },
+      head: { appendChild: (m: any) => metas.push(m) },
+      createElement: () => ({ attrs: {} as any, setAttribute(k: string, v: string) { this.attrs[k] = v; } }),
+      querySelector: () => metas[0] ?? null,
+    };
+    new Function('document', 'location', 'localStorage', SYSTEM_BARS_BOOT_SCRIPT)(
+      doc, { pathname }, { getItem: (k: string) => saved[k] ?? null });
+    define('document', doc);
+    return { color: () => metas.map((m) => m.attrs.content).join(), classes: () => [...classes].join() };
+  };
+  assert.equal(bootBars('/', {}).color(), '#f8f9ff');
+  const darkBoot = bootBars('/', { laclave_dark_mode: 'true' });
+  assert.deepEqual([darkBoot.color(), darkBoot.classes()], ['#071322', 'dark']);
+  assert.equal(bootBars('/login', { laclave_dark_mode: 'true' }).classes(), '');
+  const zenBoot = bootBars('/', { laclave_zen_mode: 'true' });
+  assert.deepEqual([zenBoot.color(), zenBoot.classes()], ['#161719', 'dark,zen-mode']);
+  applySystemBarColor(false, false);
+  assert.equal(zenBoot.color(), '#f8f9ff');
+
   console.log('✅ game flows: all tests passed');
   process.exit(0);
 }

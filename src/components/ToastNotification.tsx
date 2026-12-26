@@ -173,7 +173,7 @@ const SingleToast: React.FC<SingleToastProps> = ({ toast, onDismiss }) => {
             </span>
           </div>
 
-          <p className="text-xs text-slate-200/90 font-medium leading-tight truncate">
+          <p className="text-xs text-slate-200/90 font-medium leading-tight line-clamp-3">
             {toast.description}
           </p>
         </div>

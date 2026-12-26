@@ -8,6 +8,9 @@ import { cascadeContainerVariants, cascadeItemVariants } from './progresoTypes';
 import { getBadgeIcon } from './ProgresoChartsTooltips';
 import { ProgresoBadgeModal } from './ProgresoBadgeModal';
 
+// Sin tildes ni mayúsculas: "afinacion" también encuentra "Afinación"
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 interface ProgresoBadgesSectionProps {
   allBadges: Badge[];
   zenMode?: boolean;
@@ -71,8 +74,8 @@ export const ProgresoBadgesSection: React.FC<ProgresoBadgesSectionProps> = ({
         if (badge.category !== selectedBadgeCategory) return false;
       }
       if (badgeSearchQuery.trim()) {
-        const q = badgeSearchQuery.toLowerCase();
-        return badge.title.toLowerCase().includes(q) || badge.description.toLowerCase().includes(q) || badge.category.toLowerCase().includes(q);
+        const q = plain(badgeSearchQuery.trim());
+        return plain(`${badge.title}\n${badge.description}\n${badge.category}`).includes(q);
       }
       return true;
     });
@@ -127,6 +130,7 @@ export const ProgresoBadgesSection: React.FC<ProgresoBadgesSectionProps> = ({
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
+            aria-label="Buscar insignia"
             value={badgeSearchQuery}
             onChange={(e) => {
               setBadgeSearchQuery(e.target.value);
@@ -138,6 +142,7 @@ export const ProgresoBadgesSection: React.FC<ProgresoBadgesSectionProps> = ({
           {badgeSearchQuery && (
             <button
               type="button"
+              aria-label="Borrar búsqueda"
               onClick={() => setBadgeSearchQuery('')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 p-0.5"
             >

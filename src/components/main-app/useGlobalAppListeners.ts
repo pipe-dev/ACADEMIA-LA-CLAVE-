@@ -16,6 +16,8 @@ interface UseGlobalAppListenersParams {
   userStreak: number;
   showSplash: boolean;
   activeTab: TabType;
+  /** Hay una lección, examen o ventana abierta: no interrumpir con la invitación a instalar */
+  isBusy: boolean;
   onTabChange: (newTab: TabType) => void;
 }
 
@@ -23,6 +25,7 @@ export function useGlobalAppListeners({
   userStreak,
   showSplash,
   activeTab,
+  isBusy,
   onTabChange,
 }: UseGlobalAppListenersParams) {
   // Online / Offline Cache State
@@ -87,12 +90,12 @@ export function useGlobalAppListeners({
   // Enable Screen Wake Lock and Daily Practice Reminders by default on application launch
   useEffect(() => {
     enableScreenWakeLock();
-    scheduleLocalPracticeAlarm(20, 0, userStreak || 1, true);
+    scheduleLocalPracticeAlarm(20, 0, userStreak || 0, true);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         enableScreenWakeLock();
-        scheduleLocalPracticeAlarm(20, 0, userStreak || 1, true);
+        scheduleLocalPracticeAlarm(20, 0, userStreak || 0, true);
       }
     };
 
@@ -136,7 +139,7 @@ export function useGlobalAppListeners({
 
   // Auto-prompt install modal only AFTER initial tutorial is completed and no tour is currently running
   useEffect(() => {
-    if (showSplash || pwaInstall.isInstalled) return;
+    if (showSplash || isBusy || pwaInstall.isInstalled) return;
 
     const isDismissed = sessionStorage.getItem('laclave_pwa_dismissed') === 'true';
     if (isDismissed) return;
@@ -173,7 +176,7 @@ export function useGlobalAppListeners({
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [showSplash, pwaInstall.isInstalled, pwaInstall.openModal]);
+  }, [showSplash, isBusy, pwaInstall.isInstalled, pwaInstall.openModal]);
 
   return {
     isOnline,

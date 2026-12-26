@@ -42,7 +42,7 @@ export const ProgresoRecentLessons: React.FC<ProgresoRecentLessonsProps> = ({
         </div>
         {recentLessons.length > 0 && (
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-full">
-            {recentLessons.length} lecciones
+            {recentLessons.length} {recentLessons.length === 1 ? 'lección' : 'lecciones'}
           </span>
         )}
       </div>

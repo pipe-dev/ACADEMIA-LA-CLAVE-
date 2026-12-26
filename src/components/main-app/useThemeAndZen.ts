@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { audioService } from '../../utils/audioService';
 import { subscribeMicActive } from '../../utils/micEvents';
+import { applySystemBarColor } from '../../utils/systemBars';
 
 export function useThemeAndZen() {
   // Dark Mode state
@@ -78,6 +79,10 @@ export function useThemeAndZen() {
       }
     }
   }, [zenMode, darkMode]);
+
+  useEffect(() => {
+    applySystemBarColor(darkMode, zenMode);
+  }, [darkMode, zenMode]);
 
   return {
     darkMode,

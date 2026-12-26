@@ -2,10 +2,11 @@ import type {Metadata, Viewport} from 'next';
 import './globals.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Toaster } from '@/components/ui/toaster';
+import { SYSTEM_BARS_BOOT_SCRIPT } from '@/utils/systemBars';
 
 export const metadata: Metadata = {
   title: 'AfinApp',
-  description: 'A voice tuner for the 12 musical notes.',
+  description: 'Aprende a cantar y afina tu voz: lecciones, afinador y karaoke.',
 };
 
 export const viewport: Viewport = {
@@ -28,8 +29,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#071322" media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content="#f8f9ff" media="(prefers-color-scheme: light)" />
+        <script dangerouslySetInnerHTML={{ __html: SYSTEM_BARS_BOOT_SCRIPT }} />
         <link rel="icon" type="image/png" href="/icons/icon-192.png" />
         <link rel="shortcut icon" href="/favicon.ico" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />

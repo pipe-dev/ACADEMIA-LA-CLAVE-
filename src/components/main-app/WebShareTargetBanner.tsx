@@ -33,6 +33,8 @@ export const WebShareTargetBanner: React.FC<WebShareTargetBannerProps> = ({
         </p>
       </div>
       <button
+        type="button"
+        aria-label="Cerrar"
         onClick={onDismiss}
         className="w-9 h-9 flex items-center justify-center rounded-full bg-rose-100 border border-rose-300/60 text-rose-500 active:scale-90 transition-transform shrink-0 cursor-pointer"
       >

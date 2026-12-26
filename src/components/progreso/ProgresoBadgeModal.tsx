@@ -48,6 +48,7 @@ export const ProgresoBadgeModal: React.FC<ProgresoBadgeModalProps> = ({
             {/* Close Button */}
             <button
               type="button"
+              aria-label="Cerrar"
               onClick={() => {
                 audioService.playClickSound();
                 onClose();

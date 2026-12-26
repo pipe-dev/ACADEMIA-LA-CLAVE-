@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, Music2, Loader2, Play, LogOut } from 'lucide-react';
+import { Search, Music2, Loader2, Play, X } from 'lucide-react';
 import { CatalogTrack } from './practicaTypes';
 import { getThumbUrl } from './getThumbUrl';
 
@@ -93,10 +93,12 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
         />
         {searchQuery && (
           <button
+            type="button"
+            aria-label="Borrar búsqueda"
             onClick={() => onSearchChange('')}
             className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 cursor-pointer"
           >
-            <LogOut className="w-4 h-4 rotate-180" />
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -168,7 +170,7 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
           )}
         </div>
 
-        {isLoadingCatalog && displayedCatalog.length === 0 ? (
+        {(isLoadingCatalog || (isSearching && searchQuery)) && displayedCatalog.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <Loader2
               className={`w-6 h-6 animate-spin mx-auto ${
@@ -176,7 +178,7 @@ export const PracticaCatalogView: React.FC<PracticaCatalogViewProps> = ({
               }`}
             />
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              Cargando catálogo musical...
+              {searchQuery ? 'Buscando canciones...' : 'Cargando catálogo musical...'}
             </p>
           </div>
         ) : displayedCatalog.length === 0 ? (

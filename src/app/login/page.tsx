@@ -196,6 +196,8 @@ export default function LoginPage() {
     }
 
     setIsLoading(true);
+    // Un aviso anterior (membresía, bloqueo) taparía el motivo real si este intento falla
+    setAccountAlert(null);
 
     try {
       const response = await fetch('/api/auth/login', {

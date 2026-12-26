@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { Camera, Check, Loader2, Sparkles, Clock, RefreshCw } from 'lucide-react';
 import { DEFAULT_VOCAL_AVATARS } from '../friends/friendsTypes';
 import { uploadAvatarToImgBB } from '../../utils/imgbbHelper';
+import { formatDays } from '../../utils/streakPrompt';
 
 interface SettingsProfileFormProps {
   name: string;
@@ -126,7 +127,7 @@ export const SettingsProfileForm: React.FC<SettingsProfileFormProps> = ({
                     ? 'text-amber-500'
                     : 'text-rose-500'
                 }`}>
-                  {sessionUser.daysRemaining > 0 ? `${sessionUser.daysRemaining} días` : 'Vencida'}
+                  {sessionUser.daysRemaining > 0 ? formatDays(sessionUser.daysRemaining) : 'Vencida'}
                 </span>
                 <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
                   sessionUser.daysRemaining > 5
@@ -247,11 +248,13 @@ export const SettingsProfileForm: React.FC<SettingsProfileFormProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-xs font-bold text-slate-700 dark:text-[#c6c5d7] block">
+        <label htmlFor="settings-name" className="text-xs font-bold text-slate-700 dark:text-[#c6c5d7] block">
           Nombre de Usuario
         </label>
         <input
+          id="settings-name"
           type="text"
+          maxLength={30}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           className="w-full bg-[#f8f9ff] dark:bg-[#0b1828] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 dark:text-[#d3e4fe] focus:outline-none focus:ring-2 focus:ring-[#4648d4] shadow-2xs"
@@ -260,10 +263,11 @@ export const SettingsProfileForm: React.FC<SettingsProfileFormProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-xs font-bold text-slate-700 dark:text-[#c6c5d7] block">
+        <label htmlFor="settings-vocal-range" className="text-xs font-bold text-slate-700 dark:text-[#c6c5d7] block">
           Clasificación Vocal Predeterminada
         </label>
         <select
+          id="settings-vocal-range"
           value={vocalRange}
           onChange={(e) => onVocalRangeChange(e.target.value)}
           className="w-full bg-[#f8f9ff] dark:bg-[#0b1828] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 dark:text-[#d3e4fe] focus:outline-none focus:ring-2 focus:ring-[#4648d4] shadow-2xs cursor-pointer"

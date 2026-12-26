@@ -54,17 +54,6 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
           </div>
         </div>
 
-        {/* Widget Feature Highlight */}
-        <div className="bg-gradient-to-br from-amber-500/10 to-orange-500/10 border border-amber-500/30 p-3 rounded-2xl text-xs space-y-1">
-          <div className="flex items-center gap-1.5 font-black text-amber-600 dark:text-amber-400">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Incluye Widget PWA para Pantalla de Inicio</span>
-          </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-tight">
-            Muestra tu racha actual y frases motivacionales diarias sobre canto de acceso rápido desde la pantalla de inicio.
-          </p>
-        </div>
-
         {/* Case 1: Native browser prompt is ready */}
         {hasNativePrompt && (
           <div className="space-y-3">

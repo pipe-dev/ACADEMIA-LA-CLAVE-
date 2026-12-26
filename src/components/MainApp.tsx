@@ -162,6 +162,9 @@ export default function MainApp() {
     userStreak: userStats.streak || 0,
     showSplash,
     activeTab,
+    isBusy:
+      selectedNode !== null || isVoiceEvalOpen || isVocalRangeOpen || isStoreOpen || isRecoveryExamOpen || isSettingsOpen ||
+      showUnitCelebration || showUnit2Celebration || showUnit3Celebration || showUnit4Celebration,
     onTabChange: handleTabChange,
   });
 
